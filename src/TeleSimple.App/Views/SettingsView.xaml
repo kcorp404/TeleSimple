@@ -1,0 +1,508 @@
+<UserControl x:Class="TeleSimple.Views.SettingsView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="clr-namespace:TeleSimple.ViewModels"
+             xmlns:svc="clr-namespace:TeleSimple.Services"
+             xmlns:ui="clr-namespace:TeleSimple.Controls"
+             Background="{DynamicResource Bg.App}">
+    <UserControl.Resources>
+        <Style x:Key="Row" TargetType="Grid">
+            <Setter Property="Margin" Value="0,8" />
+        </Style>
+        <Style x:Key="SwitchRow" TargetType="CheckBox" BasedOn="{StaticResource Switch}">
+            <Setter Property="Margin" Value="0,9" />
+        </Style>
+        <Style x:Key="Hint" TargetType="TextBlock" BasedOn="{StaticResource Text.Caption}">
+            <Setter Property="TextWrapping" Value="Wrap" />
+            <Setter Property="Margin" Value="0,2,0,6" />
+            <Setter Property="LineHeight" Value="17" />
+        </Style>
+        <Style x:Key="PageTitle" TargetType="TextBlock" BasedOn="{StaticResource Text.Display}">
+            <Setter Property="FontSize" Value="24" />
+            <Setter Property="Margin" Value="0,0,0,18" />
+        </Style>
+    </UserControl.Resources>
+
+    <Grid>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="230" />
+            <ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
+
+        <!-- Section navigation -->
+        <Border Background="{DynamicResource Bg.Surface}" BorderBrush="{DynamicResource Border.Subtle}" BorderThickness="0,0,1,0">
+            <DockPanel Margin="12,16,12,12">
+                <Grid DockPanel.Dock="Top" Margin="6,0,0,14">
+                    <TextBlock Text="Settings" Style="{StaticResource Text.Heading}" VerticalAlignment="Center" />
+                    <Button Style="{StaticResource Btn.Icon}" Content="&#xE711;" HorizontalAlignment="Right" Command="{Binding CloseCommand}" ToolTip="Close settings (Esc)" />
+                </Grid>
+                <TextBlock DockPanel.Dock="Bottom" Text="{Binding Version}" Style="{StaticResource Text.Caption}" Margin="8,10,0,0" />
+                <StackPanel>
+                    <RadioButton Style="{StaticResource NavItem}" GroupName="settings" IsChecked="{Binding Section, Converter={StaticResource Eq}, ConverterParameter=account, Mode=OneWay}" Command="{Binding ShowCommand}" CommandParameter="account">
+                        <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE77B;" Style="{StaticResource Icon}" Margin="0,0,12,0" /><TextBlock Text="My account" /></StackPanel>
+                    </RadioButton>
+                    <RadioButton Style="{StaticResource NavItem}" GroupName="settings" IsChecked="{Binding Section, Converter={StaticResource Eq}, ConverterParameter=notifications, Mode=OneWay}" Command="{Binding ShowCommand}" CommandParameter="notifications">
+                        <StackPanel Orientation="Horizontal"><TextBlock Text="&#xEA8F;" Style="{StaticResource Icon}" Margin="0,0,12,0" /><TextBlock Text="Notifications" /></StackPanel>
+                    </RadioButton>
+                    <RadioButton Style="{StaticResource NavItem}" GroupName="settings" IsChecked="{Binding Section, Converter={StaticResource Eq}, ConverterParameter=privacy, Mode=OneWay}" Command="{Binding ShowCommand}" CommandParameter="privacy">
+                        <StackPanel Orientation="Horizontal"><TextBlock Text="&#xEA18;" Style="{StaticResource Icon}" Margin="0,0,12,0" /><TextBlock Text="Privacy" /></StackPanel>
+                    </RadioButton>
+                    <RadioButton Style="{StaticResource NavItem}" GroupName="settings" IsChecked="{Binding Section, Converter={StaticResource Eq}, ConverterParameter=sessions, Mode=OneWay}" Command="{Binding ShowCommand}" CommandParameter="sessions">
+                        <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE7F8;" Style="{StaticResource Icon}" Margin="0,0,12,0" /><TextBlock Text="Active sessions" /></StackPanel>
+                    </RadioButton>
+                    <RadioButton Style="{StaticResource NavItem}" GroupName="settings" IsChecked="{Binding Section, Converter={StaticResource Eq}, ConverterParameter=appearance, Mode=OneWay}" Command="{Binding ShowCommand}" CommandParameter="appearance">
+                        <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE790;" Style="{StaticResource Icon}" Margin="0,0,12,0" /><TextBlock Text="Appearance" /></StackPanel>
+                    </RadioButton>
+                    <RadioButton Style="{StaticResource NavItem}" GroupName="settings" IsChecked="{Binding Section, Converter={StaticResource Eq}, ConverterParameter=chat, Mode=OneWay}" Command="{Binding ShowCommand}" CommandParameter="chat">
+                        <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE8BD;" Style="{StaticResource Icon}" Margin="0,0,12,0" /><TextBlock Text="Chat settings" /></StackPanel>
+                    </RadioButton>
+                    <RadioButton Style="{StaticResource NavItem}" GroupName="settings" IsChecked="{Binding Section, Converter={StaticResource Eq}, ConverterParameter=data, Mode=OneWay}" Command="{Binding ShowCommand}" CommandParameter="data">
+                        <StackPanel Orientation="Horizontal"><TextBlock Text="&#xEDA2;" Style="{StaticResource Icon}" Margin="0,0,12,0" /><TextBlock Text="Data and storage" /></StackPanel>
+                    </RadioButton>
+                    <RadioButton Style="{StaticResource NavItem}" GroupName="settings" IsChecked="{Binding Section, Converter={StaticResource Eq}, ConverterParameter=network, Mode=OneWay}" Command="{Binding ShowCommand}" CommandParameter="network">
+                        <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE968;" Style="{StaticResource Icon}" Margin="0,0,12,0" /><TextBlock Text="Network &amp; proxy" /></StackPanel>
+                    </RadioButton>
+                    <RadioButton Style="{StaticResource NavItem}" GroupName="settings" IsChecked="{Binding Section, Converter={StaticResource Eq}, ConverterParameter=shortcuts, Mode=OneWay}" Command="{Binding ShowCommand}" CommandParameter="shortcuts">
+                        <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE765;" Style="{StaticResource Icon}" Margin="0,0,12,0" /><TextBlock Text="Keyboard shortcuts" /></StackPanel>
+                    </RadioButton>
+                    <RadioButton Style="{StaticResource NavItem}" GroupName="settings" IsChecked="{Binding Section, Converter={StaticResource Eq}, ConverterParameter=language, Mode=OneWay}" Command="{Binding ShowCommand}" CommandParameter="language">
+                        <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE774;" Style="{StaticResource Icon}" Margin="0,0,12,0" /><TextBlock Text="Language" /></StackPanel>
+                    </RadioButton>
+                    <RadioButton Style="{StaticResource NavItem}" GroupName="settings" IsChecked="{Binding Section, Converter={StaticResource Eq}, ConverterParameter=advanced, Mode=OneWay}" Command="{Binding ShowCommand}" CommandParameter="advanced">
+                        <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE713;" Style="{StaticResource Icon}" Margin="0,0,12,0" /><TextBlock Text="Advanced" /></StackPanel>
+                    </RadioButton>
+                </StackPanel>
+            </DockPanel>
+        </Border>
+
+        <ScrollViewer Grid.Column="1" VerticalScrollBarVisibility="Auto">
+            <StackPanel MaxWidth="640" Margin="40,30,40,40" HorizontalAlignment="Left" MinWidth="380">
+
+                <!-- ACCOUNT -->
+                <StackPanel Visibility="{Binding Section, Converter={StaticResource EqVis}, ConverterParameter=account}">
+                    <TextBlock Text="My account" Style="{StaticResource PageTitle}" />
+                    <Border Style="{StaticResource Card}" Padding="20,18">
+                        <StackPanel>
+                            <StackPanel Orientation="Horizontal">
+                                <ui:Avatar Model="{Binding Avatar}" Size="64" />
+                                <StackPanel Margin="16,0,0,0" VerticalAlignment="Center">
+                                    <TextBlock Text="{Binding Phone}" Style="{StaticResource Text.Muted}" />
+                                    <Button Style="{StaticResource Btn.Link}" Content="Change photo" Padding="0" HorizontalAlignment="Left" Command="{Binding ChangePhotoCommand}" Margin="0,4,0,0" />
+                                </StackPanel>
+                            </StackPanel>
+                            <Grid Margin="0,18,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition />
+                                    <ColumnDefinition Width="10" />
+                                    <ColumnDefinition />
+                                </Grid.ColumnDefinitions>
+                                <TextBox Style="{StaticResource Input}" ui:Ext.Placeholder="First name" Text="{Binding FirstName, UpdateSourceTrigger=PropertyChanged}" />
+                                <TextBox Grid.Column="2" Style="{StaticResource Input}" ui:Ext.Placeholder="Last name" Text="{Binding LastName, UpdateSourceTrigger=PropertyChanged}" />
+                            </Grid>
+                            <TextBox Style="{StaticResource Input}" Margin="0,10,0,0" ui:Ext.Placeholder="Username" Text="{Binding Username, UpdateSourceTrigger=PropertyChanged}" />
+                            <TextBox Style="{StaticResource Input}" Margin="0,10,0,0" ui:Ext.Placeholder="Bio" Text="{Binding Bio, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="64" />
+                            <Button Style="{StaticResource Btn.Primary}" Content="Save profile" HorizontalAlignment="Right" Margin="0,14,0,0" Command="{Binding SaveProfileCommand}" />
+                        </StackPanel>
+                    </Border>
+                    <Border Style="{StaticResource Card}" Margin="0,16,0,0" Padding="20,14">
+                        <Grid>
+                            <StackPanel>
+                                <TextBlock Text="Log out" FontWeight="SemiBold" />
+                                <TextBlock Style="{StaticResource Hint}" Text="Sign out of this account on this PC. Other devices stay signed in." />
+                            </StackPanel>
+                            <Button Style="{StaticResource Btn.Outline}" Content="Log out" HorizontalAlignment="Right" VerticalAlignment="Center" Foreground="{DynamicResource Danger}" Command="{Binding LogOutCommand}" />
+                        </Grid>
+                    </Border>
+                </StackPanel>
+
+                <!-- NOTIFICATIONS -->
+                <StackPanel Visibility="{Binding Section, Converter={StaticResource EqVis}, ConverterParameter=notifications}">
+                    <TextBlock Text="Notifications" Style="{StaticResource PageTitle}" />
+                    <TextBlock Text="ON THIS PC" Style="{StaticResource Text.Section}" Margin="0,0,0,8" />
+                    <Border Style="{StaticResource Card}">
+                        <StackPanel>
+                            <CheckBox Style="{StaticResource SwitchRow}" Content="Desktop notifications" IsChecked="{Binding NotificationsEnabled}" />
+                            <CheckBox Style="{StaticResource SwitchRow}" Content="Show message preview" IsChecked="{Binding NotificationPreview}" />
+                            <CheckBox Style="{StaticResource SwitchRow}" Content="Show sender name" IsChecked="{Binding NotificationSender}" />
+                            <CheckBox Style="{StaticResource SwitchRow}" Content="Play sound" IsChecked="{Binding NotificationSound}" />
+                            <CheckBox Style="{StaticResource SwitchRow}" Content="Flash the taskbar button" IsChecked="{Binding FlashTaskbar}" />
+                            <CheckBox Style="{StaticResource SwitchRow}" Content="Unread badge on the taskbar icon" IsChecked="{Binding TaskbarBadge}" />
+                            <CheckBox Style="{StaticResource SwitchRow}" Content="Count muted chats in badges" IsChecked="{Binding CountMuted}" />
+                        </StackPanel>
+                    </Border>
+                    <TextBlock Text="TELEGRAM DEFAULTS (SYNCED WITH YOUR ACCOUNT)" Style="{StaticResource Text.Section}" Margin="0,22,0,8" />
+                    <Border Style="{StaticResource Card}">
+                        <StackPanel>
+                            <CheckBox Style="{StaticResource SwitchRow}" Content="Mute private chats" IsChecked="{Binding PrivateMuted}" />
+                            <CheckBox Style="{StaticResource SwitchRow}" Content="Preview in private chats" IsChecked="{Binding PrivatePreview}" />
+                            <CheckBox Style="{StaticResource SwitchRow}" Content="Mute groups" IsChecked="{Binding GroupsMuted}" />
+                            <CheckBox Style="{StaticResource SwitchRow}" Content="Preview in groups" IsChecked="{Binding GroupsPreview}" />
+                            <CheckBox Style="{StaticResource SwitchRow}" Content="Mute channels" IsChecked="{Binding ChannelsMuted}" />
+                            <CheckBox Style="{StaticResource SwitchRow}" Content="Preview in channels" IsChecked="{Binding ChannelsPreview}" />
+                        </StackPanel>
+                    </Border>
+                    <TextBlock Style="{StaticResource Hint}" Margin="0,8,0,0" Text="Per-chat notifications are set from a chat's menu (Mute / Unmute). Secret chat notifications never include message text." />
+                </StackPanel>
+
+                <!-- PRIVACY -->
+                <StackPanel Visibility="{Binding Section, Converter={StaticResource EqVis}, ConverterParameter=privacy}">
+                    <TextBlock Text="Privacy" Style="{StaticResource PageTitle}" />
+                    <Border Style="{StaticResource Card}">
+                        <ItemsControl ItemsSource="{Binding Privacy}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate DataType="{x:Type vm:PrivacyRow}">
+                                    <Grid Margin="0,8">
+                                        <TextBlock Text="{Binding Label}" VerticalAlignment="Center" />
+                                        <ComboBox HorizontalAlignment="Right" ItemsSource="{Binding DataContext.PrivacyLevels, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                  SelectedIndex="{Binding Level}" MinWidth="150" />
+                                    </Grid>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </Border>
+                    <TextBlock Style="{StaticResource Hint}" Margin="0,8,0,0" Text="Exceptions you've set for specific people or groups in other apps are kept when you change these." />
+                    <TextBlock Text="BLOCKED USERS" Style="{StaticResource Text.Section}" Margin="0,22,0,8" />
+                    <Border Style="{StaticResource Card}">
+                        <StackPanel>
+                            <TextBlock Text="No blocked users" Style="{StaticResource Text.Muted}" Margin="0,8" Visibility="{Binding Blocked.Count, Converter={StaticResource NotVis}}" />
+                            <ItemsControl ItemsSource="{Binding Blocked}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate DataType="{x:Type vm:BlockedRow}">
+                                        <Grid Margin="0,6">
+                                            <StackPanel Orientation="Horizontal">
+                                                <ui:Avatar Model="{Binding Avatar}" Size="32" />
+                                                <TextBlock ui:RichText.Plain="{Binding Name}" Margin="12,0,0,0" VerticalAlignment="Center" />
+                                            </StackPanel>
+                                            <Button Style="{StaticResource Btn.Outline}" Content="Unblock" HorizontalAlignment="Right" Padding="12,5"
+                                                    Command="{Binding DataContext.UnblockCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" />
+                                        </Grid>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+
+                <!-- SESSIONS -->
+                <StackPanel Visibility="{Binding Section, Converter={StaticResource EqVis}, ConverterParameter=sessions}">
+                    <TextBlock Text="Active sessions" Style="{StaticResource PageTitle}" />
+                    <Border Style="{StaticResource Card}">
+                        <ItemsControl ItemsSource="{Binding Sessions}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate DataType="{x:Type vm:SessionRow}">
+                                    <Grid Margin="0,9">
+                                        <StackPanel>
+                                            <StackPanel Orientation="Horizontal">
+                                                <TextBlock Text="{Binding Title}" FontWeight="SemiBold" />
+                                                <Border Margin="8,0,0,0" Padding="6,0" CornerRadius="5" Background="{DynamicResource Accent.Soft}" Visibility="{Binding IsCurrent, Converter={StaticResource Vis}}">
+                                                    <TextBlock Text="This device" FontSize="11" Foreground="{DynamicResource Accent}" />
+                                                </Border>
+                                                <Border Margin="8,0,0,0" Padding="6,0" CornerRadius="5" Background="{DynamicResource Bg.Input}" Visibility="{Binding IsUnofficial, Converter={StaticResource Vis}}">
+                                                    <TextBlock Text="Unofficial app" FontSize="11" Foreground="{DynamicResource Text.Secondary}" />
+                                                </Border>
+                                            </StackPanel>
+                                            <TextBlock Text="{Binding Device}" Style="{StaticResource Text.Muted}" FontSize="{DynamicResource Font.Small}" />
+                                            <TextBlock Text="{Binding Where}" Style="{StaticResource Text.Caption}" />
+                                        </StackPanel>
+                                        <Button Style="{StaticResource Btn.Outline}" Content="Terminate" HorizontalAlignment="Right" VerticalAlignment="Center" Padding="12,5"
+                                                Visibility="{Binding IsCurrent, Converter={StaticResource NotVis}}"
+                                                Command="{Binding DataContext.TerminateCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" />
+                                    </Grid>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </Border>
+                    <Button Style="{StaticResource Btn.Outline}" Content="Terminate all other sessions" HorizontalAlignment="Left" Margin="0,14,0,0" Foreground="{DynamicResource Danger}" Command="{Binding TerminateOthersCommand}" />
+                </StackPanel>
+
+                <!-- APPEARANCE -->
+                <StackPanel Visibility="{Binding Section, Converter={StaticResource EqVis}, ConverterParameter=appearance}">
+                    <TextBlock Text="Appearance" Style="{StaticResource PageTitle}" />
+                    <Border Style="{StaticResource Card}" Padding="20,14">
+                        <StackPanel>
+                            <TextBlock Text="Theme" FontWeight="SemiBold" />
+                            <Border Margin="0,10,0,4" Background="{DynamicResource Bg.Input}" CornerRadius="9" Padding="3" HorizontalAlignment="Left">
+                                <StackPanel Orientation="Horizontal">
+                                    <RadioButton Style="{StaticResource Segment}" Content="System" GroupName="theme" Width="96" IsChecked="{Binding ThemeIndex, Converter={StaticResource Eq}, ConverterParameter=0, Mode=OneWay}" Click="Theme_Click" Tag="0" />
+                                    <RadioButton Style="{StaticResource Segment}" Content="Light" GroupName="theme" Width="96" IsChecked="{Binding ThemeIndex, Converter={StaticResource Eq}, ConverterParameter=1, Mode=OneWay}" Click="Theme_Click" Tag="1" />
+                                    <RadioButton Style="{StaticResource Segment}" Content="Dark" GroupName="theme" Width="96" IsChecked="{Binding ThemeIndex, Converter={StaticResource Eq}, ConverterParameter=2, Mode=OneWay}" Click="Theme_Click" Tag="2" />
+                                </StackPanel>
+                            </Border>
+                            <TextBlock Text="Accent colour" FontWeight="SemiBold" Margin="0,18,0,10" />
+                            <ItemsControl ItemsSource="{Binding Accents}">
+                                <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate DataType="{x:Type svc:AccentOption}">
+                                        <Button Style="{StaticResource Btn.Base}" Padding="4" Margin="0,0,8,0" ToolTip="{Binding Name}" Click="Accent_Click" Tag="{Binding Key}" ui:Ext.CornerRadius="18">
+                                            <Ellipse Width="28" Height="28">
+                                                <Ellipse.Fill><SolidColorBrush Color="{Binding Light}" /></Ellipse.Fill>
+                                            </Ellipse>
+                                        </Button>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                            <Grid Margin="0,18,0,0">
+                                <TextBlock Text="Message text size" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                    <Slider Width="180" Minimum="12" Maximum="20" Value="{Binding FontSize}" TickFrequency="1" IsSnapToTickEnabled="True" VerticalAlignment="Center" />
+                                    <TextBlock Text="{Binding FontSize, StringFormat={}{0:0} pt}" Margin="12,0,0,0" Width="40" VerticalAlignment="Center" Style="{StaticResource Text.Muted}" />
+                                </StackPanel>
+                            </Grid>
+                            <CheckBox Style="{StaticResource SwitchRow}" Content="Compact chat list" IsChecked="{Binding Compact}" Margin="0,14,0,4" />
+                            <CheckBox Style="{StaticResource SwitchRow}" Content="24-hour time" IsChecked="{Binding Use24h}" />
+                            <CheckBox Style="{StaticResource SwitchRow}" Content="Show avatars in group chats" IsChecked="{Binding ShowAvatars}" />
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+
+                <!-- CHAT -->
+                <StackPanel Visibility="{Binding Section, Converter={StaticResource EqVis}, ConverterParameter=chat}">
+                    <TextBlock Text="Chat settings" Style="{StaticResource PageTitle}" />
+                    <Border Style="{StaticResource Card}">
+                        <StackPanel>
+                            <CheckBox Style="{StaticResource SwitchRow}" Content="Send with Enter (Shift+Enter for a new line)" IsChecked="{Binding SendWithEnter}" />
+                            <TextBlock Style="{StaticResource Hint}" Text="When off, Ctrl+Enter sends and Enter inserts a new line." />
+                            <CheckBox Style="{StaticResource SwitchRow}" Content="Spell check while typing" IsChecked="{Binding SpellCheck}" />
+                            <CheckBox Style="{StaticResource SwitchRow}" Content="Generate link previews when sending" IsChecked="{Binding LinkPreviews}" />
+                            <Grid Margin="0,9">
+                                <TextBlock Text="Translate messages to (language code)" VerticalAlignment="Center" />
+                                <TextBox Style="{StaticResource Input}" Width="80" HorizontalAlignment="Right" Text="{Binding TranslateTo, UpdateSourceTrigger=LostFocus}" Padding="10,6" />
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+                    <TextBlock Text="FORMATTING" Style="{StaticResource Text.Section}" Margin="0,22,0,8" />
+                    <Border Style="{StaticResource Card}" Padding="20,12">
+                        <TextBlock Style="{StaticResource Text.Muted}" TextWrapping="Wrap" LineHeight="22" FontFamily="{StaticResource UiFont}">
+                            **bold** · __italic__ · ~~strikethrough~~ · `code` · ```code block``` · ||spoiler|| · [text](https://link)
+                            <LineBreak />Shortcuts: Ctrl+B bold, Ctrl+I italic, Ctrl+Shift+X strikethrough, Ctrl+Shift+M monospace, Ctrl+Shift+P spoiler, Ctrl+K link, ↑ edit last message.
+                        </TextBlock>
+                    </Border>
+                </StackPanel>
+
+                <!-- DATA -->
+                <StackPanel Visibility="{Binding Section, Converter={StaticResource EqVis}, ConverterParameter=data}">
+                    <TextBlock Text="Data and storage" Style="{StaticResource PageTitle}" />
+                    <Border Style="{StaticResource Card}" Padding="20,14">
+                        <StackPanel>
+                            <TextBlock Text="Download folder" FontWeight="SemiBold" />
+                            <TextBlock Text="{Binding DownloadDirectory}" Style="{StaticResource Text.Muted}" Margin="0,2,0,8" TextTrimming="CharacterEllipsis" />
+                            <StackPanel Orientation="Horizontal">
+                                <Button Style="{StaticResource Btn.Secondary}" Content="Change…" Command="{Binding ChooseDownloadFolderCommand}" Margin="0,0,8,0" />
+                                <Button Style="{StaticResource Btn.Ghost}" Content="Open folder" Command="{Binding OpenDownloadFolderCommand}" />
+                            </StackPanel>
+                            <CheckBox Style="{StaticResource SwitchRow}" Content="Ask where to save each file" IsChecked="{Binding AskWhereToSave}" Margin="0,12,0,0" />
+                        </StackPanel>
+                    </Border>
+                    <TextBlock Text="AUTOMATIC MEDIA DOWNLOAD" Style="{StaticResource Text.Section}" Margin="0,22,0,8" />
+                    <Border Style="{StaticResource Card}" Padding="20,10">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="80" />
+                                <ColumnDefinition Width="80" />
+                                <ColumnDefinition Width="80" />
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition />
+                            </Grid.RowDefinitions>
+                            <TextBlock Grid.Column="1" Text="Private" Style="{StaticResource Text.Caption}" HorizontalAlignment="Center" Margin="0,6" />
+                            <TextBlock Grid.Column="2" Text="Groups" Style="{StaticResource Text.Caption}" HorizontalAlignment="Center" Margin="0,6" />
+                            <TextBlock Grid.Column="3" Text="Channels" Style="{StaticResource Text.Caption}" HorizontalAlignment="Center" Margin="0,6" />
+                            <TextBlock Grid.Row="1" Text="Photos" VerticalAlignment="Center" Margin="0,8" />
+                            <CheckBox Grid.Row="1" Grid.Column="1" Style="{StaticResource Check}" IsChecked="{Binding AutoPhotosPrivate}" HorizontalAlignment="Center" />
+                            <CheckBox Grid.Row="1" Grid.Column="2" Style="{StaticResource Check}" IsChecked="{Binding AutoPhotosGroups}" HorizontalAlignment="Center" />
+                            <CheckBox Grid.Row="1" Grid.Column="3" Style="{StaticResource Check}" IsChecked="{Binding AutoPhotosChannels}" HorizontalAlignment="Center" />
+                            <TextBlock Grid.Row="2" Text="Videos" VerticalAlignment="Center" Margin="0,8" />
+                            <CheckBox Grid.Row="2" Grid.Column="1" Style="{StaticResource Check}" IsChecked="{Binding AutoVideosPrivate}" HorizontalAlignment="Center" />
+                            <CheckBox Grid.Row="2" Grid.Column="2" Style="{StaticResource Check}" IsChecked="{Binding AutoVideosGroups}" HorizontalAlignment="Center" />
+                            <CheckBox Grid.Row="2" Grid.Column="3" Style="{StaticResource Check}" IsChecked="{Binding AutoVideosChannels}" HorizontalAlignment="Center" />
+                            <TextBlock Grid.Row="3" Text="Files" VerticalAlignment="Center" Margin="0,8" />
+                            <CheckBox Grid.Row="3" Grid.Column="1" Style="{StaticResource Check}" IsChecked="{Binding AutoFilesPrivate}" HorizontalAlignment="Center" />
+                            <CheckBox Grid.Row="3" Grid.Column="2" Style="{StaticResource Check}" IsChecked="{Binding AutoFilesGroups}" HorizontalAlignment="Center" />
+                            <CheckBox Grid.Row="3" Grid.Column="3" Style="{StaticResource Check}" IsChecked="{Binding AutoFilesChannels}" HorizontalAlignment="Center" />
+                        </Grid>
+                    </Border>
+                    <Border Style="{StaticResource Card}" Margin="0,10,0,0">
+                        <StackPanel>
+                            <Grid Margin="0,9">
+                                <TextBlock Text="Maximum video size" VerticalAlignment="Center" />
+                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                    <Slider Width="160" Minimum="1" Maximum="200" Value="{Binding MaxVideoMb}" VerticalAlignment="Center" />
+                                    <TextBlock Text="{Binding MaxVideoMb, StringFormat={}{0:0} MB}" Width="60" Margin="10,0,0,0" Style="{StaticResource Text.Muted}" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </Grid>
+                            <Grid Margin="0,9">
+                                <TextBlock Text="Maximum file size" VerticalAlignment="Center" />
+                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                    <Slider Width="160" Minimum="1" Maximum="200" Value="{Binding MaxFileMb}" VerticalAlignment="Center" />
+                                    <TextBlock Text="{Binding MaxFileMb, StringFormat={}{0:0} MB}" Width="60" Margin="10,0,0,0" Style="{StaticResource Text.Muted}" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </Grid>
+                            <CheckBox Style="{StaticResource SwitchRow}" Content="Voice and video messages" IsChecked="{Binding AutoVoice}" />
+                            <CheckBox Style="{StaticResource SwitchRow}" Content="Stickers and GIFs" IsChecked="{Binding AutoStickers}" />
+                        </StackPanel>
+                    </Border>
+                    <TextBlock Text="STORAGE" Style="{StaticResource Text.Section}" Margin="0,22,0,8" />
+                    <Border Style="{StaticResource Card}" Padding="20,14">
+                        <Grid>
+                            <TextBlock Text="{Binding StorageSummary}" Style="{StaticResource Text.Muted}" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,140,0" />
+                            <Button Style="{StaticResource Btn.Outline}" Content="Clear cache" HorizontalAlignment="Right" Command="{Binding ClearCacheCommand}" IsEnabled="{Binding ClearingCache, Converter={StaticResource Eq}, ConverterParameter=False}" />
+                        </Grid>
+                    </Border>
+                    <TextBlock Text="RECENT DOWNLOADS" Style="{StaticResource Text.Section}" Margin="0,22,0,8" />
+                    <Border Style="{StaticResource Card}">
+                        <StackPanel>
+                            <TextBlock Text="Nothing downloaded yet" Style="{StaticResource Text.Muted}" Margin="0,8" Visibility="{Binding Downloads.Count, Converter={StaticResource NotVis}}" />
+                            <ItemsControl ItemsSource="{Binding Downloads}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate DataType="{x:Type vm:DownloadRow}">
+                                        <Grid Margin="0,6">
+                                            <StackPanel Margin="0,0,180,0">
+                                                <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                                                <TextBlock Style="{StaticResource Text.Caption}"><Run Text="{Binding Chat, Mode=OneWay}" /><Run Text=" · " /><Run Text="{Binding File.StatusText, Mode=OneWay}" /></TextBlock>
+                                            </StackPanel>
+                                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                                <Button Style="{StaticResource Btn.Icon}" Content="&#xE8E5;" ToolTip="Open" Command="{Binding File.OpenOrDownloadCommand}" />
+                                                <Button Style="{StaticResource Btn.Icon}" Content="&#xE8B7;" ToolTip="Show in folder" Command="{Binding File.ShowInFolderCommand}" />
+                                                <Button Style="{StaticResource Btn.Icon}" Content="&#xE8BD;" ToolTip="Show in chat" Command="{Binding DataContext.OpenDownloadCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" />
+                                            </StackPanel>
+                                        </Grid>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+
+                <!-- NETWORK -->
+                <StackPanel Visibility="{Binding Section, Converter={StaticResource EqVis}, ConverterParameter=network}">
+                    <TextBlock Text="Network &amp; proxy" Style="{StaticResource PageTitle}" />
+                    <Border Style="{StaticResource Card}" Padding="20,14">
+                        <Grid>
+                            <TextBlock Text="Connection" VerticalAlignment="Center" />
+                            <TextBlock Text="{Binding ConnectionState}" HorizontalAlignment="Right" Style="{StaticResource Text.Muted}" />
+                        </Grid>
+                    </Border>
+                    <TextBlock Text="PROXIES" Style="{StaticResource Text.Section}" Margin="0,22,0,8" />
+                    <Border Style="{StaticResource Card}">
+                        <StackPanel>
+                            <TextBlock Text="No proxies — TeleSimple connects to Telegram directly." Style="{StaticResource Text.Muted}" Margin="0,8" Visibility="{Binding Proxies.Count, Converter={StaticResource NotVis}}" />
+                            <ItemsControl ItemsSource="{Binding Proxies}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate DataType="{x:Type vm:ProxyRow}">
+                                        <Grid Margin="0,7">
+                                            <StackPanel>
+                                                <TextBlock Text="{Binding Title}" FontWeight="SemiBold" />
+                                                <TextBlock Style="{StaticResource Text.Caption}"><Run Text="{Binding Kind, Mode=OneWay}" /><Run Text="{Binding IsEnabled, Mode=OneWay, StringFormat={} · enabled: {0}}" /></TextBlock>
+                                            </StackPanel>
+                                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                                <Button Style="{StaticResource Btn.Outline}" Content="Use" Padding="12,5" Margin="0,0,6,0" Command="{Binding DataContext.EnableProxyCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" Visibility="{Binding IsEnabled, Converter={StaticResource NotVis}}" />
+                                                <Button Style="{StaticResource Btn.Outline}" Content="Disable" Padding="12,5" Margin="0,0,6,0" Command="{Binding DataContext.DisableProxyCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" Visibility="{Binding IsEnabled, Converter={StaticResource Vis}}" />
+                                                <Button Style="{StaticResource Btn.Icon}" Content="&#xE74D;" ToolTip="Remove" Command="{Binding DataContext.RemoveProxyCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" />
+                                            </StackPanel>
+                                        </Grid>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </Border>
+                    <TextBlock Text="ADD PROXY" Style="{StaticResource Text.Section}" Margin="0,22,0,8" />
+                    <Border Style="{StaticResource Card}" Padding="20,14">
+                        <StackPanel>
+                            <Border Background="{DynamicResource Bg.Input}" CornerRadius="9" Padding="3" HorizontalAlignment="Left" Margin="0,0,0,10">
+                                <StackPanel Orientation="Horizontal">
+                                    <RadioButton Style="{StaticResource Segment}" Content="SOCKS5" GroupName="ptype" IsChecked="{Binding ProxyType, Converter={StaticResource Eq}, ConverterParameter=0}" Click="ProxyType_Click" Tag="0" />
+                                    <RadioButton Style="{StaticResource Segment}" Content="HTTP" GroupName="ptype" IsChecked="{Binding ProxyType, Converter={StaticResource Eq}, ConverterParameter=1, Mode=OneWay}" Click="ProxyType_Click" Tag="1" />
+                                    <RadioButton Style="{StaticResource Segment}" Content="MTProto" GroupName="ptype" IsChecked="{Binding ProxyType, Converter={StaticResource Eq}, ConverterParameter=2, Mode=OneWay}" Click="ProxyType_Click" Tag="2" />
+                                </StackPanel>
+                            </Border>
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition />
+                                    <ColumnDefinition Width="10" />
+                                    <ColumnDefinition Width="100" />
+                                </Grid.ColumnDefinitions>
+                                <TextBox Style="{StaticResource Input}" ui:Ext.Placeholder="Server" Text="{Binding ProxyServer, UpdateSourceTrigger=PropertyChanged}" />
+                                <TextBox Grid.Column="2" Style="{StaticResource Input}" ui:Ext.Placeholder="Port" Text="{Binding ProxyPort, UpdateSourceTrigger=PropertyChanged}" />
+                            </Grid>
+                            <TextBox Style="{StaticResource Input}" Margin="0,8,0,0" ui:Ext.Placeholder="Username (optional)" Text="{Binding ProxyUser, UpdateSourceTrigger=PropertyChanged}" Visibility="{Binding ProxyType, Converter={StaticResource EqVis}, ConverterParameter=0|1}" />
+                            <TextBox Style="{StaticResource Input}" Margin="0,8,0,0" ui:Ext.Placeholder="Password (optional)" Text="{Binding ProxyPassword, UpdateSourceTrigger=PropertyChanged}" Visibility="{Binding ProxyType, Converter={StaticResource EqVis}, ConverterParameter=0|1}" />
+                            <TextBox Style="{StaticResource Input}" Margin="0,8,0,0" ui:Ext.Placeholder="Secret" Text="{Binding ProxySecret, UpdateSourceTrigger=PropertyChanged}" Visibility="{Binding ProxyType, Converter={StaticResource EqVis}, ConverterParameter=2}" />
+                            <Button Style="{StaticResource Btn.Primary}" Content="Add and connect" HorizontalAlignment="Right" Margin="0,12,0,0" Command="{Binding AddProxyCommand}" />
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+
+                <!-- SHORTCUTS -->
+                <StackPanel Visibility="{Binding Section, Converter={StaticResource EqVis}, ConverterParameter=shortcuts}">
+                    <TextBlock Text="Keyboard shortcuts" Style="{StaticResource PageTitle}" />
+                    <Border Style="{StaticResource Card}">
+                        <ItemsControl ItemsSource="{Binding Shortcuts}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate DataType="{x:Type vm:ShortcutRow}">
+                                    <Grid Margin="0,6">
+                                        <StackPanel VerticalAlignment="Center">
+                                            <TextBlock Text="{Binding Label}" />
+                                            <TextBlock Text="{Binding Error}" Foreground="{DynamicResource Danger}" FontSize="11" Visibility="{Binding Error, Converter={StaticResource Vis}}" />
+                                        </StackPanel>
+                                        <TextBox Style="{StaticResource Input}" Width="150" HorizontalAlignment="Right" Padding="10,6" FontFamily="{StaticResource MonoFont}"
+                                                 Text="{Binding Gesture, UpdateSourceTrigger=PropertyChanged}" LostFocus="Shortcut_LostFocus" />
+                                    </Grid>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </Border>
+                    <TextBlock Style="{StaticResource Hint}" Margin="0,8,0,0" Text="Also: Ctrl+1…9 switch folders · Esc closes panels · double-click a message to reply · ↑ in an empty composer edits your last message." />
+                    <Button Style="{StaticResource Btn.Ghost}" Content="Reset to defaults" HorizontalAlignment="Left" Margin="0,6,0,0" Command="{Binding ResetShortcutsCommand}" />
+                </StackPanel>
+
+                <!-- LANGUAGE -->
+                <StackPanel Visibility="{Binding Section, Converter={StaticResource EqVis}, ConverterParameter=language}">
+                    <TextBlock Text="Language" Style="{StaticResource PageTitle}" />
+                    <Border Style="{StaticResource Card}" Padding="20,14">
+                        <StackPanel>
+                            <Grid>
+                                <TextBlock Text="Interface language" VerticalAlignment="Center" />
+                                <TextBlock Text="English" HorizontalAlignment="Right" Style="{StaticResource Text.Muted}" />
+                            </Grid>
+                            <TextBlock Style="{StaticResource Hint}" Margin="0,10,0,0" Text="This beta ships in English only. Dates, times and numbers follow your Windows region settings. Message translation uses Telegram's translation service (Chat settings)." />
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+
+                <!-- ADVANCED -->
+                <StackPanel Visibility="{Binding Section, Converter={StaticResource EqVis}, ConverterParameter=advanced}">
+                    <TextBlock Text="Advanced" Style="{StaticResource PageTitle}" />
+                    <Border Style="{StaticResource Card}">
+                        <StackPanel>
+                            <CheckBox Style="{StaticResource SwitchRow}" Content="Launch TeleSimple when Windows starts" IsChecked="{Binding LaunchAtStartup}" />
+                            <CheckBox Style="{StaticResource SwitchRow}" Content="Start minimised to the notification area" IsChecked="{Binding StartMinimized}" />
+                            <CheckBox Style="{StaticResource SwitchRow}" Content="Keep running in the notification area when closed" IsChecked="{Binding CloseToTray}" />
+                        </StackPanel>
+                    </Border>
+                    <TextBlock Text="DATA &amp; DIAGNOSTICS" Style="{StaticResource Text.Section}" Margin="0,22,0,8" />
+                    <Border Style="{StaticResource Card}" Padding="20,14">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource Hint}" Text="TeleSimple sends no telemetry. Logs stay on this PC and never contain message text, phone numbers or codes." />
+                            <TextBlock Text="{Binding DataFolder}" Style="{StaticResource Text.Muted}" Margin="0,4,0,10" TextTrimming="CharacterEllipsis" />
+                            <WrapPanel>
+                                <Button Style="{StaticResource Btn.Secondary}" Content="Open data folder" Command="{Binding OpenDataFolderCommand}" Margin="0,0,8,8" />
+                                <Button Style="{StaticResource Btn.Secondary}" Content="Open logs" Command="{Binding OpenLogsCommand}" Margin="0,0,8,8" />
+                                <Button Style="{StaticResource Btn.Secondary}" Content="Change API credentials" Command="{Binding ChangeApiCredentialsCommand}" Margin="0,0,8,8" />
+                                <Button Style="{StaticResource Btn.Ghost}" Content="Reset app settings" Command="{Binding ResetAppSettingsCommand}" Margin="0,0,8,8" />
+                            </WrapPanel>
+                        </StackPanel>
+                    </Border>
+                    <TextBlock Text="ABOUT" Style="{StaticResource Text.Section}" Margin="0,22,0,8" />
+                    <Border Style="{StaticResource Card}" Padding="20,14">
+                        <StackPanel>
+                            <TextBlock Text="{Binding Version}" FontWeight="SemiBold" />
+                            <TextBlock Style="{StaticResource Hint}" Text="TeleSimple is an independent, unofficial Telegram client for Windows. It uses TDLib (Telegram Database Library, Boost Software License 1.0) and Telegram's official API. Telegram is a trademark of Telegram FZ-LLC; TeleSimple is not affiliated with or endorsed by Telegram." />
+                            <TextBlock Style="{StaticResource Hint}" Text="Cloud chats use Telegram's client-server encryption (MTProto) and are stored on Telegram's servers. Only Secret Chats are end-to-end encrypted." />
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+            </StackPanel>
+        </ScrollViewer>
+    </Grid>
+</UserControl>

@@ -1,0 +1,11 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/TeleSimple.Core/TeleSimple.Core.csproj" />
+  </Folder>
+  <Folder Name="/src/TeleSimple.App/">
+    <Project Path="src/TeleSimple.App/TeleSimple.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/TeleSimple.Tests/TeleSimple.Tests.csproj" />
+  </Folder>
+</Solution>

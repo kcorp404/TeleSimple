@@ -1,0 +1,152 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:vm="clr-namespace:TeleSimple.ViewModels"
+                    xmlns:ui="clr-namespace:TeleSimple.Controls">
+
+    <!-- Time / edited / views / delivery, used inside bubbles -->
+    <DataTemplate x:Key="MetaTemplate" DataType="{x:Type vm:MessageViewModel}">
+        <StackPanel Orientation="Horizontal" TextElement.FontSize="{DynamicResource Font.Micro}">
+            <TextBlock Text="&#xE7B3;" FontFamily="{StaticResource IconFont}" FontSize="10" Margin="0,1,3,0" Foreground="{DynamicResource Text.Tertiary}"
+                       Visibility="{Binding ViewsText, Converter={StaticResource Vis}}" />
+            <TextBlock Text="{Binding ViewsText}" Foreground="{DynamicResource Text.Tertiary}" Margin="0,0,6,0" Visibility="{Binding ViewsText, Converter={StaticResource Vis}}" />
+            <TextBlock Text="{Binding AuthorSignature}" Foreground="{DynamicResource Text.Tertiary}" Margin="0,0,6,0" Visibility="{Binding AuthorSignature, Converter={StaticResource Vis}}" />
+            <TextBlock Text="edited" Foreground="{DynamicResource Text.Tertiary}" Margin="0,0,5,0" Visibility="{Binding IsEdited, Converter={StaticResource Vis}}" />
+            <TextBlock Text="&#xE718;" FontFamily="{StaticResource IconFont}" FontSize="9" Margin="0,1,4,0" Foreground="{DynamicResource Text.Tertiary}" Visibility="{Binding IsPinned, Converter={StaticResource Vis}}" />
+            <TextBlock x:Name="Time" Text="{Binding Time}" Foreground="{DynamicResource Text.Tertiary}" />
+            <TextBlock x:Name="Status" Text="{Binding Delivery, Converter={StaticResource DeliveryGlyph}}" FontFamily="{StaticResource IconFont}" FontSize="10"
+                       Margin="4,1,0,0" Foreground="{DynamicResource Accent}" />
+        </StackPanel>
+        <DataTemplate.Triggers>
+            <DataTrigger Binding="{Binding Delivery}" Value="Failed">
+                <Setter TargetName="Status" Property="Foreground" Value="{DynamicResource Danger}" />
+                <Setter TargetName="Status" Property="ToolTip" Value="{Binding SendError}" />
+            </DataTrigger>
+            <DataTrigger Binding="{Binding Delivery}" Value="Pending">
+                <Setter TargetName="Status" Property="Foreground" Value="{DynamicResource Text.Tertiary}" />
+            </DataTrigger>
+            <DataTrigger Binding="{Binding IsOutgoing}" Value="True">
+                <Setter TargetName="Time" Property="Foreground" Value="{DynamicResource Bubble.OutMeta}" />
+            </DataTrigger>
+        </DataTemplate.Triggers>
+    </DataTemplate>
+
+    <!-- Meta on top of media (pill) -->
+    <DataTemplate x:Key="MetaOverlayTemplate" DataType="{x:Type vm:MessageViewModel}">
+        <Border Background="#73000000" CornerRadius="8" Padding="6,1">
+            <StackPanel Orientation="Horizontal" TextElement.FontSize="{DynamicResource Font.Micro}" TextElement.Foreground="White">
+                <TextBlock Text="edited " Visibility="{Binding IsEdited, Converter={StaticResource Vis}}" Foreground="White" />
+                <TextBlock Text="{Binding Time}" Foreground="White" />
+                <TextBlock Text="{Binding Delivery, Converter={StaticResource DeliveryGlyph}}" FontFamily="{StaticResource IconFont}" FontSize="10" Margin="4,1,0,0" Foreground="White" />
+            </StackPanel>
+        </Border>
+    </DataTemplate>
+
+    <!-- A media tile (photo/video/GIF) with progressive image, spoiler and overlays -->
+    <DataTemplate x:Key="MediaTile" DataType="{x:Type vm:MediaModel}">
+        <Grid Width="{Binding DisplayWidth}" Height="{Binding DisplayHeight}" ui:Realize.Enabled="True" Cursor="Hand" Tag="media">
+            <Border CornerRadius="10" Background="{DynamicResource Bg.Input}" />
+            <Border x:Name="Img" CornerRadius="10">
+                <Border.Background><ImageBrush ImageSource="{Binding Image}" Stretch="UniformToFill" /></Border.Background>
+            </Border>
+            <MediaElement x:Name="Player" LoadedBehavior="Manual" UnloadedBehavior="Close" IsMuted="True" Stretch="UniformToFill" Visibility="Collapsed" />
+            <!-- spoiler -->
+            <Border CornerRadius="10" Background="#B3101113" Visibility="{Binding NeedsSpoilerCover, Converter={StaticResource Vis}}">
+                <TextBlock Text="Spoiler — click to reveal" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center" FontWeight="SemiBold" />
+            </Border>
+            <!-- play button / download -->
+            <Border x:Name="PlayButton" Width="46" Height="46" CornerRadius="23" Background="#80000000" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed">
+                <TextBlock Text="&#xE768;" FontFamily="{StaticResource IconFont}" FontSize="18" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="3,0,0,0" />
+            </Border>
+            <Grid Width="46" Height="46" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="{Binding Main.IsDownloading, Converter={StaticResource Vis}, FallbackValue=Collapsed}">
+                <Ellipse Fill="#80000000" />
+                <ui:ProgressRing Value="{Binding Main.Progress}" Stroke="White" StrokeThickness="2.5" Margin="5" />
+                <TextBlock Text="&#xE711;" FontFamily="{StaticResource IconFont}" FontSize="12" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center" />
+            </Grid>
+            <Border x:Name="Badge" Background="#80000000" CornerRadius="6" Padding="6,2" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="8" Visibility="Collapsed">
+                <TextBlock x:Name="BadgeText" Text="{Binding DurationText}" Foreground="White" FontSize="11" />
+            </Border>
+            <TextBlock Text="Couldn't load image" Foreground="{DynamicResource Text.Tertiary}" HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="11"
+                       Visibility="{Binding ImageFailed, Converter={StaticResource Vis}}" />
+        </Grid>
+        <DataTemplate.Triggers>
+            <DataTrigger Binding="{Binding IsBlurred}" Value="True">
+                <Setter TargetName="Img" Property="Effect"><Setter.Value><BlurEffect Radius="14" /></Setter.Value></Setter>
+            </DataTrigger>
+            <DataTrigger Binding="{Binding IsVideo}" Value="True">
+                <Setter TargetName="PlayButton" Property="Visibility" Value="Visible" />
+                <Setter TargetName="Badge" Property="Visibility" Value="Visible" />
+            </DataTrigger>
+            <DataTrigger Binding="{Binding IsGif}" Value="True">
+                <Setter TargetName="Badge" Property="Visibility" Value="Visible" />
+                <Setter TargetName="BadgeText" Property="Text" Value="GIF" />
+            </DataTrigger>
+            <DataTrigger Binding="{Binding IsPlaying}" Value="True">
+                <Setter TargetName="Player" Property="Visibility" Value="Visible" />
+                <Setter TargetName="Badge" Property="Visibility" Value="Collapsed" />
+            </DataTrigger>
+            <DataTrigger Binding="{Binding Main.IsDownloading, FallbackValue=False}" Value="True">
+                <Setter TargetName="PlayButton" Property="Visibility" Value="Collapsed" />
+            </DataTrigger>
+        </DataTemplate.Triggers>
+    </DataTemplate>
+
+    <!-- Document / audio row -->
+    <DataTemplate x:Key="DocumentRow" DataType="{x:Type vm:DocumentModel}">
+        <Grid MinWidth="240" Margin="0,2" Background="Transparent" Cursor="Hand" Tag="document">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <Grid Width="44" Height="44">
+                <Border x:Name="Tile" CornerRadius="10" Background="{DynamicResource Accent}" />
+                <TextBlock x:Name="Ext" Text="{Binding Extension}" FontSize="10.5" FontWeight="SemiBold" Foreground="{DynamicResource Text.OnAccent}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                <TextBlock x:Name="Glyph" Text="&#xE896;" FontFamily="{StaticResource IconFont}" FontSize="16" Foreground="{DynamicResource Text.OnAccent}" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed" />
+                <ui:ProgressRing Value="{Binding File.Progress}" Stroke="{DynamicResource Text.OnAccent}" StrokeThickness="2.5" Margin="6"
+                                 Visibility="{Binding File.IsBusy, Converter={StaticResource Vis}}" />
+            </Grid>
+            <StackPanel Grid.Column="1" Margin="12,0,4,0" VerticalAlignment="Center">
+                <TextBlock Text="{Binding Name}" Style="{StaticResource Text.Base}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" MaxWidth="320" />
+                <TextBlock x:Name="Status" Text="{Binding File.StatusText}" Style="{StaticResource Text.Caption}" />
+            </StackPanel>
+        </Grid>
+        <DataTemplate.Triggers>
+            <DataTrigger Binding="{Binding IsAudio}" Value="True">
+                <Setter TargetName="Tile" Property="CornerRadius" Value="22" />
+                <Setter TargetName="Ext" Property="Visibility" Value="Collapsed" />
+                <Setter TargetName="Glyph" Property="Visibility" Value="Visible" />
+                <Setter TargetName="Glyph" Property="Text" Value="&#xE768;" />
+                <Setter TargetName="Status" Property="Text" Value="{Binding Subtitle}" />
+            </DataTrigger>
+            <DataTrigger Binding="{Binding File.IsBusy}" Value="True">
+                <Setter TargetName="Ext" Property="Visibility" Value="Collapsed" />
+                <Setter TargetName="Glyph" Property="Visibility" Value="Collapsed" />
+            </DataTrigger>
+        </DataTemplate.Triggers>
+    </DataTemplate>
+
+    <!-- Voice message -->
+    <DataTemplate x:Key="VoiceRow" DataType="{x:Type vm:DocumentModel}">
+        <Grid MinWidth="240" Background="Transparent" Tag="voice">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <Grid Width="40" Height="40" Cursor="Hand" Tag="voice-play">
+                <Ellipse Fill="{DynamicResource Accent}" />
+                <TextBlock x:Name="Icon" Text="&#xE768;" FontFamily="{StaticResource IconFont}" FontSize="14" Foreground="{DynamicResource Text.OnAccent}" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="2,0,0,0" />
+                <ui:ProgressRing Value="{Binding File.Progress}" Stroke="{DynamicResource Text.OnAccent}" StrokeThickness="2" Margin="4" Visibility="{Binding File.IsDownloading, Converter={StaticResource Vis}}" />
+            </Grid>
+            <StackPanel Grid.Column="1" Margin="10,0,0,0" VerticalAlignment="Center">
+                <ui:Waveform Bars="{Binding Bars}" Progress="{Binding PlayProgress}" Height="24" Width="180" HorizontalAlignment="Left"
+                             Foreground="{DynamicResource Border.Strong}" Played="{DynamicResource Accent}" />
+                <TextBlock Text="{Binding DurationText}" Style="{StaticResource Text.Caption}" Margin="0,2,0,0" />
+            </StackPanel>
+        </Grid>
+        <DataTemplate.Triggers>
+            <DataTrigger Binding="{Binding IsPlaying}" Value="True">
+                <Setter TargetName="Icon" Property="Text" Value="&#xE769;" />
+                <Setter TargetName="Icon" Property="Margin" Value="0" />
+            </DataTrigger>
+        </DataTemplate.Triggers>
+    </DataTemplate>
+</ResourceDictionary>

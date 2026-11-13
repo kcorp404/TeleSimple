@@ -1,0 +1,8 @@
+bin/
+obj/
+artifacts/
+*.user
+.vs/
+TestResults/
+# Microsoft VC++ runtime is copied in by build/prepare.ps1 at build time
+build/vcruntime/*.dll

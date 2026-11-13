@@ -1,0 +1,69 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:vm="clr-namespace:TeleSimple.ViewModels"
+                    xmlns:v="clr-namespace:TeleSimple.Views"
+                    xmlns:svc="clr-namespace:TeleSimple.Services"
+                    xmlns:ui="clr-namespace:TeleSimple.Controls">
+
+    <ui:BoolToVisibility x:Key="Vis" />
+    <ui:BoolToVisibility x:Key="NotVis" Invert="True" />
+    <ui:EqualsConverter x:Key="Eq" />
+    <ui:EqualsToVisibility x:Key="EqVis" />
+    <ui:DeliveryGlyph x:Key="DeliveryGlyph" />
+    <ui:BubbleCorners x:Key="BubbleCorners" />
+    <ui:MultiArgs x:Key="Args" />
+    <ui:FractionToWidth x:Key="FractionWidth" />
+
+    <DataTemplate DataType="{x:Type vm:LoadingViewModel}">
+        <Grid Background="{DynamicResource Bg.App}">
+            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                <Image Source="/Assets/Logo.png" Width="56" Height="56" RenderOptions.BitmapScalingMode="HighQuality" />
+                <TextBlock Text="{Binding Message}" Style="{StaticResource Text.Muted}" Margin="0,18,0,0" HorizontalAlignment="Center" />
+                <ProgressBar IsIndeterminate="True" Width="120" Height="2" Margin="0,14,0,0" />
+            </StackPanel>
+        </Grid>
+    </DataTemplate>
+
+    <DataTemplate DataType="{x:Type vm:FailureViewModel}">
+        <Grid Background="{DynamicResource Bg.App}">
+            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="440">
+                <TextBlock Text="&#xE783;" Style="{StaticResource Icon}" FontSize="32" Foreground="{DynamicResource Danger}" />
+                <TextBlock Text="TeleSimple couldn't start" Style="{StaticResource Text.Heading}" HorizontalAlignment="Center" Margin="0,16,0,8" />
+                <TextBlock Text="{Binding Message}" Style="{StaticResource Text.Muted}" TextWrapping="Wrap" TextAlignment="Center" TextTrimming="None" />
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,22,0,0">
+                    <Button Style="{StaticResource Btn.Secondary}" Content="Change API credentials" Command="{Binding EditCredentialsCommand}" Margin="0,0,8,0" />
+                    <Button Style="{StaticResource Btn.Danger}" Content="Reset local data" Command="{Binding ResetLocalDataCommand}" />
+                </StackPanel>
+            </StackPanel>
+        </Grid>
+    </DataTemplate>
+
+    <DataTemplate DataType="{x:Type vm:SetupViewModel}"><v:SetupView /></DataTemplate>
+    <DataTemplate DataType="{x:Type vm:AuthViewModel}"><v:AuthView /></DataTemplate>
+    <DataTemplate DataType="{x:Type vm:ShellViewModel}"><v:ShellView /></DataTemplate>
+    <DataTemplate DataType="{x:Type vm:ChatViewModel}"><v:ChatView /></DataTemplate>
+    <DataTemplate DataType="{x:Type vm:SettingsViewModel}"><v:SettingsView /></DataTemplate>
+    <DataTemplate DataType="{x:Type vm:InfoViewModel}"><v:InfoView /></DataTemplate>
+
+    <!-- Row used by chat/contact pickers -->
+    <DataTemplate x:Key="PickItemTemplate" DataType="{x:Type svc:PickItem}">
+        <Grid Margin="10,7">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <ui:Avatar Model="{Binding Avatar}" Size="36" />
+            <StackPanel Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center">
+                <TextBlock ui:RichText.Plain="{Binding Title}" Style="{StaticResource Text.Title}" FontSize="13.5" />
+                <TextBlock Text="{Binding Subtitle}" Style="{StaticResource Text.Caption}" TextTrimming="CharacterEllipsis" />
+            </StackPanel>
+            <TextBlock x:Name="Tick" Grid.Column="2" Text="&#xE73E;" Style="{StaticResource Icon}" Foreground="{DynamicResource Accent}" Visibility="Collapsed" />
+        </Grid>
+        <DataTemplate.Triggers>
+            <DataTrigger Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True">
+                <Setter TargetName="Tick" Property="Visibility" Value="Visible" />
+            </DataTrigger>
+        </DataTemplate.Triggers>
+    </DataTemplate>
+</ResourceDictionary>

@@ -1,0 +1,310 @@
+<UserControl x:Class="TeleSimple.Views.ShellView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="clr-namespace:TeleSimple.ViewModels"
+             xmlns:ui="clr-namespace:TeleSimple.Controls"
+             Background="{DynamicResource Bg.App}">
+    <UserControl.Resources>
+        <!-- Navigation rail entry -->
+        <DataTemplate x:Key="RailTemplate" DataType="{x:Type vm:RailItem}">
+            <RadioButton Style="{StaticResource RailItem}" IsChecked="{Binding IsSelected, Mode=OneWay}" GroupName="rail"
+                         Command="{Binding DataContext.SelectRailCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}"
+                         ToolTip="{Binding Label}" AutomationProperties.Name="{Binding Label}">
+                <StackPanel>
+                    <Grid HorizontalAlignment="Center">
+                        <TextBlock Text="{Binding Glyph}" FontFamily="{StaticResource IconFont}" FontSize="18" HorizontalAlignment="Center"
+                                   Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}" />
+                        <Border Style="{StaticResource Badge}" Height="16" MinWidth="16" Padding="4,0" CornerRadius="8" Margin="0,-7,-14,0"
+                                HorizontalAlignment="Right" VerticalAlignment="Top" Visibility="{Binding HasUnread, Converter={StaticResource Vis}}">
+                            <TextBlock Text="{Binding Unread}" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource Text.OnAccent}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                    </Grid>
+                    <TextBlock Text="{Binding Label}" FontSize="10.5" Margin="0,5,0,0" HorizontalAlignment="Center" TextTrimming="CharacterEllipsis" MaxWidth="62"
+                               Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}" />
+                </StackPanel>
+            </RadioButton>
+        </DataTemplate>
+
+        <!-- Chat list row -->
+        <DataTemplate x:Key="ChatRowTemplate" DataType="{x:Type vm:ChatItemViewModel}">
+            <Grid Height="{DynamicResource Size.ChatRow}" Margin="{DynamicResource Thickness.ChatRow}" Background="Transparent">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <Grid VerticalAlignment="Center">
+                    <ui:Avatar Model="{Binding Avatar}" Size="{DynamicResource Size.ChatAvatar}" />
+                    <Ellipse Width="12" Height="12" Fill="{DynamicResource Online}" Stroke="{DynamicResource Bg.Surface}" StrokeThickness="2"
+                             HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,-1,-1" Visibility="{Binding IsOnline, Converter={StaticResource Vis}}" />
+                </Grid>
+                <Grid Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Orientation="Horizontal" Margin="0,0,8,2">
+                        <TextBlock Text="&#xE72E;" Style="{StaticResource Icon}" FontSize="11" Foreground="{DynamicResource Accent}" Margin="0,1,5,0" Visibility="{Binding IsSecret, Converter={StaticResource Vis}}" ToolTip="Secret chat (end-to-end encrypted)" />
+                        <TextBlock Text="&#xE716;" Style="{StaticResource Icon}" FontSize="11" Margin="0,1,5,0" Visibility="{Binding IsGroup, Converter={StaticResource Vis}}" />
+                        <TextBlock Text="&#xE789;" Style="{StaticResource Icon}" FontSize="11" Margin="0,1,5,0" Visibility="{Binding IsChannel, Converter={StaticResource Vis}}" />
+                        <TextBlock ui:RichText.Plain="{Binding Title}" Style="{StaticResource Text.Title}" />
+                        <TextBlock Text="&#xE73E;" Style="{StaticResource Icon}" FontSize="10" Foreground="{DynamicResource Accent}" Margin="4,1,0,0" Visibility="{Binding IsVerified, Converter={StaticResource Vis}}" ToolTip="Verified" />
+                        <TextBlock Text="&#xE74F;" Style="{StaticResource Icon}" FontSize="11" Foreground="{DynamicResource Text.Tertiary}" Margin="5,1,0,0" Visibility="{Binding IsMuted, Converter={StaticResource Vis}}" ToolTip="Muted" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock x:Name="Delivery" Text="{Binding Delivery, Converter={StaticResource DeliveryGlyph}}" FontFamily="{StaticResource IconFont}" FontSize="11"
+                                   Foreground="{DynamicResource Accent}" Margin="0,0,5,0" VerticalAlignment="Center" />
+                        <TextBlock Text="{Binding Timestamp}" Style="{StaticResource Text.Caption}" />
+                    </StackPanel>
+
+                    <Grid Grid.Row="1" Grid.ColumnSpan="2">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock x:Name="Preview" Style="{StaticResource Text.Muted}" TextTrimming="CharacterEllipsis" Margin="0,0,8,0">
+                            <Run x:Name="Prefix" Text="{Binding PreviewPrefix, Mode=OneWay, StringFormat={}{0}: }" Foreground="{DynamicResource Text.Primary}" /><Run Text="{Binding Preview, Mode=OneWay}" />
+                        </TextBlock>
+                        <TextBlock x:Name="Typing" Text="{Binding TypingText}" Foreground="{DynamicResource Accent}" Visibility="Collapsed" TextTrimming="CharacterEllipsis" Margin="0,0,8,0"
+                                   FontSize="{DynamicResource Font.Body}" />
+                        <StackPanel Grid.Column="1" Orientation="Horizontal">
+                            <Border Style="{StaticResource Badge}" Width="20" Padding="0" Margin="0,0,4,0" Visibility="{Binding HasMention, Converter={StaticResource Vis}}">
+                                <TextBlock Text="@" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource Text.OnAccent}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            </Border>
+                            <Border Style="{StaticResource Badge}" Width="20" Padding="0" Margin="0,0,4,0" Visibility="{Binding HasUnreadReactions, Converter={StaticResource Vis}}">
+                                <TextBlock Text="&#xE00B;" FontFamily="{StaticResource IconFont}" FontSize="10" Foreground="{DynamicResource Text.OnAccent}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            </Border>
+                            <Border x:Name="Badge" Style="{StaticResource Badge}" Visibility="{Binding ShowUnreadBadge, Converter={StaticResource Vis}}">
+                                <TextBlock Text="{Binding UnreadText}" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource Text.OnAccent}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            </Border>
+                            <TextBlock x:Name="PinIcon" Text="&#xE718;" Style="{StaticResource Icon}" FontSize="12" Foreground="{DynamicResource Text.Tertiary}" Visibility="Collapsed" ToolTip="Pinned" />
+                        </StackPanel>
+                    </Grid>
+                </Grid>
+            </Grid>
+            <DataTemplate.Triggers>
+                <DataTrigger Binding="{Binding PreviewPrefix}" Value="{x:Null}">
+                    <Setter TargetName="Prefix" Property="Text" Value="" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding IsDraft}" Value="True">
+                    <Setter TargetName="Prefix" Property="Foreground" Value="{DynamicResource Danger}" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding TypingText, Converter={StaticResource Vis}}" Value="Visible">
+                    <Setter TargetName="Typing" Property="Visibility" Value="Visible" />
+                    <Setter TargetName="Preview" Property="Visibility" Value="Collapsed" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding IsMuted}" Value="True">
+                    <Setter TargetName="Badge" Property="Background" Value="{DynamicResource Badge.Muted}" />
+                </DataTrigger>
+                <MultiDataTrigger>
+                    <MultiDataTrigger.Conditions>
+                        <Condition Binding="{Binding IsPinned}" Value="True" />
+                        <Condition Binding="{Binding ShowUnreadBadge}" Value="False" />
+                    </MultiDataTrigger.Conditions>
+                    <Setter TargetName="PinIcon" Property="Visibility" Value="Visible" />
+                </MultiDataTrigger>
+                <DataTrigger Binding="{Binding Delivery}" Value="Failed">
+                    <Setter TargetName="Delivery" Property="Foreground" Value="{DynamicResource Danger}" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Delivery}" Value="Pending">
+                    <Setter TargetName="Delivery" Property="Foreground" Value="{DynamicResource Text.Tertiary}" />
+                </DataTrigger>
+            </DataTemplate.Triggers>
+        </DataTemplate>
+
+        <DataTemplate x:Key="SearchRowTemplate" DataType="{x:Type vm:SearchResultItem}">
+            <Grid Margin="10,8">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <ui:Avatar Model="{Binding Avatar}" Size="40" />
+                <StackPanel Grid.Column="1" Margin="12,0,8,0" VerticalAlignment="Center">
+                    <TextBlock ui:RichText.Plain="{Binding Title}" Style="{StaticResource Text.Title}" FontSize="13.5" />
+                    <TextBlock Text="{Binding Subtitle}" Style="{StaticResource Text.Muted}" FontSize="{DynamicResource Font.Small}" />
+                </StackPanel>
+                <TextBlock Grid.Column="2" Text="{Binding Stamp}" Style="{StaticResource Text.Caption}" VerticalAlignment="Top" Margin="0,2,0,0" />
+            </Grid>
+        </DataTemplate>
+
+        <Style x:Key="SectionHeader" TargetType="TextBlock" BasedOn="{StaticResource Text.Section}">
+            <Setter Property="Margin" Value="18,14,0,6" />
+        </Style>
+    </UserControl.Resources>
+
+    <Grid x:Name="Root">
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition x:Name="RailCol" Width="76" />
+            <ColumnDefinition x:Name="ListCol" Width="340" MinWidth="260" MaxWidth="520" />
+            <ColumnDefinition x:Name="SplitCol" Width="1" />
+            <ColumnDefinition x:Name="MainCol" Width="*" />
+            <ColumnDefinition x:Name="InfoCol" Width="Auto" />
+        </Grid.ColumnDefinitions>
+
+        <!-- ============ Navigation rail ============ -->
+        <Grid Grid.Column="0" Background="{DynamicResource Bg.Rail}">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+            <ScrollViewer VerticalScrollBarVisibility="Hidden" Padding="0,6,0,0">
+                <StackPanel>
+                    <ItemsControl ItemsSource="{Binding RailTop}" ItemTemplate="{StaticResource RailTemplate}" />
+                    <Border Height="1" Background="{DynamicResource Border.Subtle}" Margin="16,8" Visibility="{Binding RailFolders.Count, Converter={StaticResource Vis}}" />
+                    <ItemsControl ItemsSource="{Binding RailFolders}" ItemTemplate="{StaticResource RailTemplate}" />
+                </StackPanel>
+            </ScrollViewer>
+            <StackPanel Grid.Row="1" Margin="0,0,0,10">
+                <Border Height="1" Background="{DynamicResource Border.Subtle}" Margin="16,4,16,6" />
+                <ItemsControl ItemsSource="{Binding RailBottom}" ItemTemplate="{StaticResource RailTemplate}" />
+                <Button x:Name="AccountButton" Style="{StaticResource Btn.Base}" Padding="0" Width="44" Height="44" Margin="0,8,0,0" ui:Ext.CornerRadius="22"
+                        ToolTip="{Binding MyName}" Click="AccountButton_Click" AutomationProperties.Name="Accounts">
+                    <ui:Avatar Model="{Binding MyAvatar}" Size="34" />
+                </Button>
+            </StackPanel>
+        </Grid>
+
+        <!-- ============ List column ============ -->
+        <Grid x:Name="ListPane" Grid.Column="1" Background="{DynamicResource Bg.Surface}">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
+            <Grid Margin="18,14,10,6">
+                <TextBlock Text="{Binding ListTitle}" Style="{StaticResource Text.Heading}" VerticalAlignment="Center" />
+                <Button x:Name="ComposeButton" Style="{StaticResource Btn.Icon}" HorizontalAlignment="Right" Content="&#xE932;" ToolTip="New message" Click="ComposeButton_Click"
+                        AutomationProperties.Name="New message" />
+            </Grid>
+            <Grid Grid.Row="1" Margin="12,2,12,8">
+                <TextBox x:Name="SearchBox" Style="{StaticResource Input}" Padding="34,8,30,8" ui:Ext.Placeholder="Search" Text="{Binding SearchQuery, UpdateSourceTrigger=PropertyChanged}"
+                         PreviewKeyDown="SearchBox_PreviewKeyDown" AutomationProperties.Name="Search" />
+                <TextBlock Text="&#xE721;" Style="{StaticResource Icon}" FontSize="13" HorizontalAlignment="Left" Margin="12,0,0,0" IsHitTestVisible="False" Foreground="{DynamicResource Text.Tertiary}" />
+                <Button Style="{StaticResource Btn.IconSmall}" Content="&#xE711;" HorizontalAlignment="Right" Margin="0,0,4,0" Click="ClearSearch_Click"
+                        Visibility="{Binding IsSearching, Converter={StaticResource Vis}}" ToolTip="Clear search" />
+            </Grid>
+
+            <!-- Chats -->
+            <Grid Grid.Row="2" Visibility="{Binding Mode, Converter={StaticResource EqVis}, ConverterParameter=Chats}">
+                <ListBox x:Name="ChatListBox" Style="{StaticResource List.Plain}" ItemContainerStyle="{StaticResource ListItem.Row}"
+                         ItemsSource="{Binding ChatList.Items}" ItemTemplate="{StaticResource ChatRowTemplate}"
+                         SelectionMode="Single" SelectionChanged="ChatListBox_SelectionChanged" ContextMenuOpening="ChatListBox_ContextMenuOpening"
+                         PreviewMouseLeftButtonDown="ChatListBox_PreviewMouseLeftButtonDown" PreviewMouseMove="ChatListBox_PreviewMouseMove" Drop="ChatListBox_Drop" AllowDrop="True"
+                         ScrollViewer.ScrollChanged="ChatListBox_ScrollChanged" AutomationProperties.Name="Chats">
+                    <ListBox.ContextMenu><ContextMenu /></ListBox.ContextMenu>
+                </ListBox>
+                <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Margin="24" Visibility="{Binding ChatList.IsEmpty, Converter={StaticResource Vis}}">
+                    <TextBlock Text="&#xE8BD;" Style="{StaticResource Icon}" FontSize="26" Foreground="{DynamicResource Text.Tertiary}" />
+                    <TextBlock Text="No chats here" Style="{StaticResource Text.Muted}" HorizontalAlignment="Center" Margin="0,10,0,0" />
+                </StackPanel>
+                <ProgressBar VerticalAlignment="Top" IsIndeterminate="True" Height="2" Visibility="{Binding ChatList.IsLoading, Converter={StaticResource Vis}}" />
+            </Grid>
+
+            <!-- Contacts -->
+            <ListBox Grid.Row="2" Style="{StaticResource List.Plain}" ItemContainerStyle="{StaticResource ListItem.Row}" ItemsSource="{Binding Contacts}"
+                     Visibility="{Binding Mode, Converter={StaticResource EqVis}, ConverterParameter=Contacts}" MouseLeftButtonUp="Contacts_Click" x:Name="ContactsList">
+                <ListBox.ItemTemplate>
+                    <DataTemplate DataType="{x:Type vm:ContactItem}">
+                        <Grid Margin="10,8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Grid>
+                                <ui:Avatar Model="{Binding Avatar}" Size="40" />
+                                <Ellipse Width="11" Height="11" Fill="{DynamicResource Online}" Stroke="{DynamicResource Bg.Surface}" StrokeThickness="2" HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                                         Visibility="{Binding IsOnline, Converter={StaticResource Vis}}" />
+                            </Grid>
+                            <StackPanel Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center">
+                                <TextBlock ui:RichText.Plain="{Binding Name}" Style="{StaticResource Text.Title}" FontSize="13.5" />
+                                <TextBlock x:Name="St" Text="{Binding Status}" Style="{StaticResource Text.Caption}" />
+                            </StackPanel>
+                        </Grid>
+                        <DataTemplate.Triggers>
+                            <DataTrigger Binding="{Binding IsOnline}" Value="True">
+                                <Setter TargetName="St" Property="Foreground" Value="{DynamicResource Accent}" />
+                            </DataTrigger>
+                        </DataTemplate.Triggers>
+                    </DataTemplate>
+                </ListBox.ItemTemplate>
+            </ListBox>
+
+            <!-- Calls -->
+            <Grid Grid.Row="2" Visibility="{Binding Mode, Converter={StaticResource EqVis}, ConverterParameter=Calls}">
+                <ListBox Style="{StaticResource List.Plain}" ItemContainerStyle="{StaticResource ListItem.Row}" ItemsSource="{Binding Calls}" MouseLeftButtonUp="Calls_Click" x:Name="CallsList">
+                    <ListBox.ItemTemplate>
+                        <DataTemplate DataType="{x:Type vm:CallItem}">
+                            <Grid Margin="10,8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <ui:Avatar Model="{Binding Avatar}" Size="40" />
+                                <StackPanel Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center">
+                                    <TextBlock x:Name="T" ui:RichText.Plain="{Binding Title}" Style="{StaticResource Text.Title}" FontSize="13.5" />
+                                    <TextBlock Text="{Binding Detail}" Style="{StaticResource Text.Caption}" />
+                                </StackPanel>
+                                <TextBlock Grid.Column="2" Text="{Binding Stamp}" Style="{StaticResource Text.Caption}" />
+                            </Grid>
+                            <DataTemplate.Triggers>
+                                <DataTrigger Binding="{Binding IsMissed}" Value="True">
+                                    <Setter TargetName="T" Property="Foreground" Value="{DynamicResource Danger}" />
+                                </DataTrigger>
+                            </DataTemplate.Triggers>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+                <TextBlock VerticalAlignment="Bottom" Margin="18,12" Style="{StaticResource Text.Caption}" TextWrapping="Wrap"
+                           Text="Call history from your account. Voice and video calls aren't supported in TeleSimple yet — use an official Telegram app to place calls." />
+            </Grid>
+
+            <!-- Search results overlay -->
+            <Grid Grid.Row="2" Background="{DynamicResource Bg.Surface}" Visibility="{Binding IsSearching, Converter={StaticResource Vis}}">
+                <ListBox x:Name="SearchList" Style="{StaticResource List.Plain}" ItemContainerStyle="{StaticResource ListItem.Row}" ItemsSource="{Binding SearchResults}"
+                         ItemTemplate="{StaticResource SearchRowTemplate}" MouseLeftButtonUp="SearchList_Click" KeyDown="SearchList_KeyDown" />
+                <ProgressBar VerticalAlignment="Top" IsIndeterminate="True" Height="2" Visibility="{Binding SearchBusy, Converter={StaticResource Vis}}" />
+                <TextBlock Text="No results" HorizontalAlignment="Center" VerticalAlignment="Center">
+                    <TextBlock.Style>
+                        <Style TargetType="TextBlock" BasedOn="{StaticResource Text.Muted}">
+                            <Setter Property="Visibility" Value="Collapsed" />
+                            <Style.Triggers>
+                                <MultiDataTrigger>
+                                    <MultiDataTrigger.Conditions>
+                                        <Condition Binding="{Binding SearchResults.Count}" Value="0" />
+                                        <Condition Binding="{Binding SearchBusy}" Value="False" />
+                                    </MultiDataTrigger.Conditions>
+                                    <Setter Property="Visibility" Value="Visible" />
+                                </MultiDataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </TextBlock.Style>
+                </TextBlock>
+            </Grid>
+        </Grid>
+
+        <GridSplitter x:Name="Splitter" Grid.Column="2" Width="1" HorizontalAlignment="Stretch" Background="{DynamicResource Border.Subtle}" ResizeBehavior="PreviousAndNext"
+                      DragCompleted="Splitter_DragCompleted" Focusable="False" />
+
+        <!-- ============ Main area ============ -->
+        <Grid x:Name="MainPane" Grid.Column="3" Background="{DynamicResource Bg.Chat}">
+            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="{Binding HasMainContent, Converter={StaticResource NotVis}}">
+                <Image Source="/Assets/Logo.png" Width="44" Height="44" Opacity="0.85" RenderOptions.BitmapScalingMode="HighQuality" />
+                <TextBlock Text="Select a chat to start messaging" Style="{StaticResource Text.Muted}" Margin="0,16,0,0" HorizontalAlignment="Center" />
+                <TextBlock Style="{StaticResource Text.Caption}" Margin="0,6,0,0" HorizontalAlignment="Center" Text="Ctrl+K to search · Ctrl+0 for Saved Messages" />
+            </StackPanel>
+            <ContentControl Content="{Binding ActiveChat}" Focusable="False" />
+            <ContentControl Content="{Binding Settings}" Focusable="False" />
+        </Grid>
+
+        <!-- ============ Profile panel ============ -->
+        <Border x:Name="InfoPane" Grid.Column="4" Width="330" BorderThickness="1,0,0,0" BorderBrush="{DynamicResource Border.Subtle}" Background="{DynamicResource Bg.Surface}"
+                Visibility="{Binding Info, Converter={StaticResource Vis}}">
+            <ContentControl Content="{Binding Info}" Focusable="False" />
+        </Border>
+    </Grid>
+</UserControl>

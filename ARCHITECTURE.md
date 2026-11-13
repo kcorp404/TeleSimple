@@ -1,0 +1,111 @@
+# TeleSimple — Architecture
+
+TeleSimple is an unofficial, native Windows Telegram client. Telegram protocol work is done
+entirely by **TDLib** (Telegram Database Library); TeleSimple is the presentation and
+application-service layer on top of it.
+
+## Stack decision
+
+| Option | Verdict |
+|---|---|
+| **C# / .NET 10 + WPF** | **Chosen.** Mature, fully native Win32 windowing (DWM, WindowChrome, snap layouts, taskbar, tray), UI virtualization built in, fast iteration, no packaging requirements, battle-tested TDLib bindings (`TDLib` / tdsharp) with prebuilt `tdjson.dll` (`tdlib.native`). |
+| C# + WinUI 3 | Rejected for the beta: Windows App SDK runtime/bootstrapper adds deployment complexity, ItemsRepeater/ListView reverse-scroll chat patterns are less mature, slower cold start than WPF in unpackaged mode. |
+| Rust + native UI | Rejected: no mature native Windows UI toolkit with virtualization, rich text, and accessibility on par with WPF; TDLib bindings less maintained. |
+| C++ + WinUI/Win32 | Rejected: development speed and maintainability cost far exceed the performance gain for a client whose heavy lifting is already native (TDLib). |
+| Electron / WebView | Explicitly excluded by product requirements. |
+
+Trade-offs accepted:
+
+* WPF does not render colour emoji natively → `Emoji.Wpf` renders Segoe UI Emoji COLR glyphs.
+* No built-in Lottie/WebM support → animated stickers display their static thumbnail
+  (documented limitation).
+* Self-contained publish is ~150 MB uncompressed (≈55 MB installer). Framework-dependent builds
+  are supported for users who already have the .NET 10 Desktop Runtime.
+
+## Layering
+
+```
+┌──────────────────────────────────────────────────────────────┐
+│ TeleSimple (WPF app, net10.0-windows)                         │
+│  Views (XAML)  ←→  ViewModels (CommunityToolkit.Mvvm)          │
+│  Shell/Windowing (WindowChrome, DWM, tray, toasts, taskbar)   │
+│  Design system (Themes/*.xaml tokens + control templates)     │
+├──────────────────────────────────────────────────────────────┤
+│ TeleSimple.Core (net10.0, no UI dependency, unit-tested)      │
+│  TdSession      – one TdClient per account, auth state machine│
+│  TdCache        – users/chats/groups/files/options from updates│
+│  ChatOrderIndex – ordered chat lists (main/archive/folders)   │
+│  Services       – chats, messages, files, search, settings…   │
+│  Storage        – paths, DPAPI secrets, JSON settings, logs   │
+├──────────────────────────────────────────────────────────────┤
+│ TDLib (tdjson.dll 1.8.69) via TDLib .NET bindings             │
+└──────────────────────────────────────────────────────────────┘
+```
+
+Rules:
+
+1. **TDLib is the source of truth.** The UI only displays state that came from TDLib updates
+   or responses. No optimistic "fake success": a sent message appears because TDLib emitted
+   `updateNewMessage` (pending state), then flips via `updateMessageSendSucceeded/Failed`.
+2. **Updates flow one way.** TDLib's receiver thread → `TdSession.UpdateReceived` →
+   `TdCache` (thread-safe, mutates cached TDLib objects) → typed .NET events → ViewModels marshal
+   to the dispatcher. ViewModels never poll.
+3. **Requests are async.** Every TDLib call goes through `TdSession.SendAsync<T>()` which wraps
+   errors in `TdRequestException` with a user-presentable message (`TdErrors`).
+4. **Core has no WPF reference** so it can be tested headless against the real `tdjson.dll`.
+
+## Threading
+
+* TDLib bindings run a dedicated receive loop thread. Update handlers in Core are short and
+  lock-protected; they never block.
+* ViewModels subscribe to Core events and marshal with `Dispatcher.BeginInvoke` at
+  `DispatcherPriority.Background`, coalescing bursts (e.g. thousands of `updateFile` on large
+  downloads are throttled per file).
+* Image decoding (`BitmapImage` with `DecodePixelWidth`, `OnLoad`, `Freeze()`) happens on the
+  thread pool; only frozen bitmaps cross into the UI thread.
+
+## Persistence & security
+
+| Data | Location | Protection |
+|---|---|---|
+| TDLib database / files | `%LOCALAPPDATA%\TeleSimple\accounts\<n>\` | TDLib database encrypted with a random 32-byte key; key stored DPAPI-protected (CurrentUser) |
+| API id / hash | `%LOCALAPPDATA%\TeleSimple\api.bin` | DPAPI (CurrentUser); never in source or logs |
+| App settings | `%LOCALAPPDATA%\TeleSimple\settings.json` | plain JSON (no secrets) |
+| Logs | `%LOCALAPPDATA%\TeleSimple\logs\` | redacted: no message text, phone numbers, codes or passwords; TDLib verbosity 1 |
+
+No telemetry, no analytics, no network requests other than TDLib's own MTProto traffic.
+(Exception: the Settings page links to `my.telegram.org` and opens it in the user's browser on
+click only.)
+
+## Message list
+
+The chat history is a WPF `ListBox` flipped vertically (`ScaleY=-1`, items flipped back) so
+that index 0 is the newest message and sits at the bottom. This gives:
+
+* bottom-anchored scrolling with no jump when new messages arrive,
+* older history appended at the end of the collection (no scroll-offset compensation),
+* `VirtualizingStackPanel` with recycling + pixel scrolling → only visible bubbles exist.
+
+History is paged 50 messages at a time with `getChatHistory`; at most a sliding window of
+loaded messages is kept per open chat and released when the chat closes.
+
+## Accounts
+
+`AccountRegistry` stores numbered account slots. Each slot has its own TDLib database and
+`TdSession`; only the active session is connected. Switching accounts disposes the current
+session (TDLib `close`) and opens the selected one.
+
+## Notifications
+
+TDLib's notification manager is enabled (`notification_group_count_max`), so mute rules,
+scope settings, mention overrides and "show preview" come from Telegram itself.
+`updateNotificationGroup` → Windows toast (via `Microsoft.Toolkit.Uwp.Notifications`, which
+registers the unpackaged COM activator) with click-through to the chat; removed TDLib
+notifications remove the toast.
+
+## Reference research
+
+Behaviour was benchmarked against the installed Telegram Desktop build using the REA
+reverse-engineering skill: PE resource inspection plus the English string table extracted
+from the shipped `Telegram.exe` (menus, composer actions, shortcut table). See
+`docs/DEVLOG.md` → "Reference findings".
