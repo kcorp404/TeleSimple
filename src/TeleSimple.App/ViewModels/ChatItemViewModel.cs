@@ -15,7 +15,7 @@ public sealed partial class ChatItemViewModel : ObservableObject
     public AvatarModel Avatar { get; }
 
     [ObservableProperty] private string _title = "";
-    [ObservableProperty] private string? _previewPrefix;
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(PrefixText))] private string? _previewPrefix;
     [ObservableProperty] private string _preview = "";
     [ObservableProperty] private bool _isDraft;
     [ObservableProperty] private string? _typingText;
@@ -36,6 +36,8 @@ public sealed partial class ChatItemViewModel : ObservableObject
     [ObservableProperty] private bool _isSelected;
     public ChatKind Kind { get; private set; }
 
+    /// <summary>"You: " / "Alice: " / "Draft: " — built here because XAML StringFormat trims trailing spaces.</summary>
+    public string PrefixText => string.IsNullOrEmpty(PreviewPrefix) ? "" : PreviewPrefix + ": ";
     public bool ShowUnreadBadge => UnreadCount > 0 || (IsMarkedUnread && UnreadCount == 0);
     public string UnreadText => UnreadCount > 0 ? Formatting.UnreadBadge(UnreadCount) : "";
 

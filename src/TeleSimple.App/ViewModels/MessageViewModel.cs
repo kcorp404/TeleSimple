@@ -99,6 +99,19 @@ public sealed partial class MessageViewModel : TimelineItem
     public ObservableCollection<ReactionItem> Reactions { get; } = [];
     public bool HasReactions => Reactions.Count > 0;
 
+    /// <summary>En-spaces reserved after the text so the time/status overlay never covers it.</summary>
+    public int MetaReserve =>
+        Time.Length + 2
+        + (IsEdited ? 7 : 0)
+        + (ViewsText != null ? ViewsText.Length + 3 : 0)
+        + (AuthorSignature != null ? AuthorSignature.Length + 1 : 0)
+        + (IsPinned ? 2 : 0)
+        + (IsOutgoing ? 3 : 0);
+
+    /// <summary>Photo/video/GIF/album without caption, reply or forward header: rendered without a bubble frame.</summary>
+    public bool IsMediaOnly => Kind is MessageKind.Photo or MessageKind.Video or MessageKind.Animation or MessageKind.Album
+        && Text == null && ReplySender == null && ForwardedFrom == null && !ShowSender && AlbumDocuments.Count == 0;
+
     public MessageViewModel(TdSession session, ChatViewModel chat, TdApi.Message message)
     {
         _session = session;
@@ -246,6 +259,18 @@ public sealed partial class MessageViewModel : TimelineItem
         BuildInteraction();
         RefreshDelivery();
     }
+
+    partial void OnTimeChanged(string value) => OnPropertyChanged(nameof(MetaReserve));
+    partial void OnIsEditedChanged(bool value) => OnPropertyChanged(nameof(MetaReserve));
+    partial void OnViewsTextChanged(string? value) => OnPropertyChanged(nameof(MetaReserve));
+    partial void OnAuthorSignatureChanged(string? value) => OnPropertyChanged(nameof(MetaReserve));
+    partial void OnIsPinnedChanged(bool value) => OnPropertyChanged(nameof(MetaReserve));
+
+    partial void OnKindChanged(MessageKind value) => OnPropertyChanged(nameof(IsMediaOnly));
+    partial void OnTextChanged(TdApi.FormattedText? value) => OnPropertyChanged(nameof(IsMediaOnly));
+    partial void OnShowSenderChanged(bool value) => OnPropertyChanged(nameof(IsMediaOnly));
+    partial void OnReplySenderChanged(string? value) => OnPropertyChanged(nameof(IsMediaOnly));
+    partial void OnForwardedFromChanged(string? value) => OnPropertyChanged(nameof(IsMediaOnly));
 
     private static int PaletteIndex(int accent, long id) => accent is >= 0 and < 7 ? accent : (int)(Math.Abs(id) % 7);
 

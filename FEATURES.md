@@ -48,14 +48,14 @@ Legend:
 | Paging both directions, unread separator | 🟡 |
 | Text with entities (bold, links, mentions), colour emoji in light/dark | ✅ real account |
 | Other entities (code/pre/spoiler/hashtags) | 🟡 |
-| Markdown composer via TDLib `parseMarkdown`; shortcuts Ctrl+B/I, Ctrl+Shift+X/M/P, Ctrl+K | ✅ parsing tests / 🟡 UI |
-| Send, reply, edit (incl. ↑ to edit last), delete (for me / everyone), forward (multi-target, hide sender), select mode | 🟡 (not sent on a real account at the user's request) |
+| Markdown composer via TDLib `parseMarkdown` (bold/italic/strike/code/spoiler/links sent and rendered) | ✅ real account |
+| Send (with markdown formatting), reply (Ctrl+↑/↓ picks the target), edit (↑ edits last) | ✅ real account |
+| Delete (for me / everyone), forward (multi-target, hide sender), select mode | 🟡 |
 | Silent send, schedule, send when online, scheduled-messages list | 🟡 |
 | Drafts synced via TDLib (load + debounced save) | 🟡 |
 | Long messages split at 4096 chars preserving formatting | ✅ tests |
 | Delivery state from TDLib (pending / sent / read / failed + retry) | 🟡 |
-| Reactions display | ✅ real account |
-| Reaction toggle, quick-reaction row | 🟡 |
+| Reactions: display, quick-reaction row (also via keyboard: Shift+F10 on a message) | ✅ real account |
 | Pinned bar | ✅ real account |
 | Cycling pins, pin/unpin | 🟡 |
 | In-chat search with next/previous | 🟡 |
@@ -77,7 +77,8 @@ Legend:
 | Dangerous file types require confirmation before opening | 🟡 |
 | Media viewer: zoom, pan, navigation, video controls, save, copy, open externally | 🟡 |
 | Voice messages: waveform, playback (Media Foundation; falls back to default player) | ✅ waveform tests / 🟡 |
-| Upload photos/videos/files (picker, drag-and-drop, paste image), caption, album grouping, compression toggle | 🟡 |
+| Upload image by paste with formatted caption | ✅ real account |
+| Upload via picker / drag-and-drop, albums, send as file | 🟡 |
 | Stickers (static WebP; animated show static thumbnail), saved GIFs | 🟡 |
 | Downloads list, storage stats, clear cache | 🟡 |
 

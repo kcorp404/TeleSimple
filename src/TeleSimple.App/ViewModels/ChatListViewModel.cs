@@ -43,6 +43,7 @@ public sealed partial class ChatListViewModel : ObservableObject, IDisposable
         c.ChatOrderChanged += OnOrderChanged;
         c.ChatChanged += OnChatChanged;
         c.UserStatusChanged += OnUserStatus;
+        c.UserChanged += OnUserStatus;
         typing.Changed += OnTyping;
     }
 
@@ -223,6 +224,7 @@ public sealed partial class ChatListViewModel : ObservableObject, IDisposable
         c.ChatOrderChanged -= OnOrderChanged;
         c.ChatChanged -= OnChatChanged;
         c.UserStatusChanged -= OnUserStatus;
+        c.UserChanged -= OnUserStatus;
         _typing.Changed -= OnTyping;
     }
 

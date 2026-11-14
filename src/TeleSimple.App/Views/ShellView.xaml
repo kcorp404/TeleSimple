@@ -67,7 +67,7 @@
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
                         <TextBlock x:Name="Preview" Style="{StaticResource Text.Muted}" TextTrimming="CharacterEllipsis" Margin="0,0,8,0">
-                            <Run x:Name="Prefix" Text="{Binding PreviewPrefix, Mode=OneWay, StringFormat={}{0}: }" Foreground="{DynamicResource Text.Primary}" /><Run Text="{Binding Preview, Mode=OneWay}" />
+                            <Run x:Name="Prefix" Text="{Binding PrefixText, Mode=OneWay}" Foreground="{DynamicResource Text.Primary}" /><Run Text="{Binding Preview, Mode=OneWay}" />
                         </TextBlock>
                         <TextBlock x:Name="Typing" Text="{Binding TypingText}" Foreground="{DynamicResource Accent}" Visibility="Collapsed" TextTrimming="CharacterEllipsis" Margin="0,0,8,0"
                                    FontSize="{DynamicResource Font.Body}" />
@@ -87,9 +87,6 @@
                 </Grid>
             </Grid>
             <DataTemplate.Triggers>
-                <DataTrigger Binding="{Binding PreviewPrefix}" Value="{x:Null}">
-                    <Setter TargetName="Prefix" Property="Text" Value="" />
-                </DataTrigger>
                 <DataTrigger Binding="{Binding IsDraft}" Value="True">
                     <Setter TargetName="Prefix" Property="Foreground" Value="{DynamicResource Danger}" />
                 </DataTrigger>

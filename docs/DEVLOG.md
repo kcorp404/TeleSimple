@@ -82,3 +82,17 @@ Fixed during the pass:
   only worked via mouse commands → now driven by their selected/checked state, so keyboard and screen
   readers (UI Automation) work. Chat rows, messages and settings sections got accessible names.
 - Saved Messages used a list glyph; now a drawn bookmark in the rail and avatar.
+
+### Sending test (with the user's alt account, at the user's request)
+Sent to "Karan Paitka" (the user's second account): formatted text (bold/italic/strike/code/spoiler,
+colour emoji, link + link preview), an edit via ↑, a pasted PNG with an italic caption, a reply via
+Ctrl+↑, and a ❤ reaction via Shift+F10 → React. All confirmed by TDLib (delivery ticks, edited marker,
+reply header, reaction state survives restart).
+
+Fixed: chat-list prefix lost its space ("You:text" — XAML StringFormat trims trailing spaces); header
+status went stale on full `updateUser` (now also listens to UserChanged; profile panel too); media
+without caption sat in a padded frame (now edge-to-edge, images flush with bubble edges); link preview
+card text was centred and the timestamp overlapped it; timestamp collided with text when "edited"/views
+were shown (reserve is now computed from the stamp's contents); composer showed a focus outline.
+Added: Ctrl+↑/↓ reply targeting (Telegram Desktop behaviour) and keyboard/screen-reader message menu
+(Shift+F10 / Menu key on a focused message).

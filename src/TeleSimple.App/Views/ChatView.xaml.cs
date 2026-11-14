@@ -63,6 +63,7 @@ public partial class ChatView : UserControl
             _vm.BottomInserted -= OnBottomInserted;
             _vm.Composer.FocusRequested -= FocusComposer;
             _vm.Composer.EmojiInserted -= InsertText;
+            _vm.Composer.ReplyTargetChanged -= OnReplyTarget;
         }
         _vm = vm;
         if (vm == null) return;
@@ -71,8 +72,11 @@ public partial class ChatView : UserControl
         vm.BottomInserted += OnBottomInserted;
         vm.Composer.FocusRequested += FocusComposer;
         vm.Composer.EmojiInserted += InsertText;
+        vm.Composer.ReplyTargetChanged += OnReplyTarget;
         EmojiPanel.Attach(vm);
     }
+
+    private void OnReplyTarget(MessageViewModel m) => OnScrollToItem(m, true);
 
     private void FocusComposer() => Dispatcher.BeginInvoke(() =>
     {
@@ -176,8 +180,21 @@ public partial class ChatView : UserControl
         _scroller.ScrollToVerticalOffset(current + diff * 0.28);
     }
 
-    private void Messages_PreviewKeyDown(object sender, KeyEventArgs e)
+    private async void Messages_PreviewKeyDown(object sender, KeyEventArgs e)
     {
+        var shiftF10 = (e.Key == Key.System && e.SystemKey == Key.F10) || (e.Key == Key.F10 && Keyboard.Modifiers == ModifierKeys.Shift);
+        if (_vm != null && (e.Key == Key.Apps || shiftF10)
+            && Keyboard.FocusedElement is ListBoxItem { DataContext: MessageViewModel { IsService: false } m } item)
+        {
+            // Keyboard / screen-reader access to the message menu.
+            e.Handled = true;
+            var menu = await MessageMenu.BuildAsync(_vm, m, item);
+            if (menu == null) return;
+            menu.PlacementTarget = item;
+            menu.Placement = PlacementMode.Bottom;
+            menu.IsOpen = true;
+            return;
+        }
         if (_scroller == null) return;
         var page = _scroller.ViewportHeight * 0.85;
         switch (e.Key)
@@ -471,6 +488,14 @@ public partial class ChatView : UserControl
             case Key.Escape:
                 if (composer.HasContext) { composer.CancelContextCommand.Execute(null); e.Handled = true; }
                 else if (_vm.SelectionMode) { _vm.ClearSelection(); e.Handled = true; }
+                break;
+            case Key.Up when mods == ModifierKeys.Control:
+                composer.MoveReplyTarget(+1);
+                e.Handled = true;
+                break;
+            case Key.Down when mods == ModifierKeys.Control:
+                composer.MoveReplyTarget(-1);
+                e.Handled = true;
                 break;
             case Key.Up when mods == ModifierKeys.None && Composer.Text.Length == 0:
                 _ = composer.EditLastAsync();

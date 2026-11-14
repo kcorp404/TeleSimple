@@ -70,11 +70,14 @@ public sealed partial class InfoViewModel : ObservableObject, IDisposable
         Avatar = AvatarModel.ForChat(session, chat);
         session.Cache.FullInfoChanged += OnFullInfo;
         session.Cache.ChatChanged += OnChatChanged;
+        session.Cache.UserStatusChanged += OnUser;
+        session.Cache.UserChanged += OnUser;
         Refresh();
         _ = LoadAsync();
     }
 
     private void OnFullInfo(string kind, long id) => AppHost.Current.Post(Refresh);
+    private void OnUser(long userId) => AppHost.Current.Post(Refresh);
     private void OnChatChanged(long id, ChatChange c) { if (id == ChatId) AppHost.Current.Post(Refresh); }
 
     private void Refresh()
@@ -320,5 +323,7 @@ public sealed partial class InfoViewModel : ObservableObject, IDisposable
     {
         _session.Cache.FullInfoChanged -= OnFullInfo;
         _session.Cache.ChatChanged -= OnChatChanged;
+        _session.Cache.UserStatusChanged -= OnUser;
+        _session.Cache.UserChanged -= OnUser;
     }
 }

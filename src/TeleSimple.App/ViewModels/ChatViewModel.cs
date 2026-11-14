@@ -98,6 +98,7 @@ public sealed partial class ChatViewModel : ObservableObject, IDisposable
         c.MessagesDeleted += OnDeleted;
         c.ChatChanged += OnChatChanged;
         c.UserStatusChanged += OnUserStatus;
+        c.UserChanged += OnUserStatus;
         c.SupergroupChanged += OnGroupChanged;
         c.BasicGroupChanged += OnGroupChanged;
         c.SecretChatChanged += OnSecretChanged;
@@ -861,6 +862,7 @@ public sealed partial class ChatViewModel : ObservableObject, IDisposable
         c.MessagesDeleted -= OnDeleted;
         c.ChatChanged -= OnChatChanged;
         c.UserStatusChanged -= OnUserStatus;
+        c.UserChanged -= OnUserStatus;
         c.SupergroupChanged -= OnGroupChanged;
         c.BasicGroupChanged -= OnGroupChanged;
         c.SecretChatChanged -= OnSecretChanged;

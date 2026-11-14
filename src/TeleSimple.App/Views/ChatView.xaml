@@ -13,19 +13,19 @@
 
             <!-- ===== Bubble bodies (chosen by MessageKind) ===== -->
             <DataTemplate x:Key="Body.Caption" DataType="{x:Type vm:MessageViewModel}">
-                <TextBlock ui:RichText.TrailingSpace="11" ui:RichText.Formatted="{Binding Text}" TextWrapping="Wrap" Margin="4,6,4,0"
+                <TextBlock ui:RichText.TrailingSpace="{Binding MetaReserve}" ui:RichText.Formatted="{Binding Text}" TextWrapping="Wrap" Margin="4,6,4,0"
                            FontSize="{DynamicResource Font.Message}" Foreground="{DynamicResource Text.Primary}" LineHeight="{DynamicResource Font.Message}" LineStackingStrategy="MaxHeight"
                            Visibility="{Binding Text.Text, Converter={StaticResource Vis}, FallbackValue=Collapsed}" />
             </DataTemplate>
 
             <DataTemplate x:Key="Body.Text" DataType="{x:Type vm:MessageViewModel}">
                 <StackPanel>
-                    <TextBlock ui:RichText.TrailingSpace="11" ui:RichText.Formatted="{Binding Text}" TextWrapping="Wrap"
+                    <TextBlock ui:RichText.TrailingSpace="{Binding MetaReserve}" ui:RichText.Formatted="{Binding Text}" TextWrapping="Wrap"
                                FontSize="{DynamicResource Font.Message}" Foreground="{DynamicResource Text.Primary}" />
                     <!-- link preview -->
-                    <Border BorderThickness="3,0,0,0" BorderBrush="{DynamicResource Accent}" Padding="10,4,6,4" Margin="0,8,0,2" CornerRadius="3" Cursor="Hand"
+                    <Border BorderThickness="3,0,0,0" BorderBrush="{DynamicResource Accent}" Padding="10,4,10,6" Margin="0,8,0,18" CornerRadius="3" Cursor="Hand" HorizontalAlignment="Left"
                             Background="{DynamicResource Bg.Hover}" Tag="link-preview" Visibility="{Binding LinkUrl, Converter={StaticResource Vis}}">
-                        <StackPanel MaxWidth="400">
+                        <StackPanel MaxWidth="400" HorizontalAlignment="Left">
                             <TextBlock Text="{Binding LinkSite}" Foreground="{DynamicResource Accent}" FontWeight="SemiBold" FontSize="{DynamicResource Font.Small}" />
                             <TextBlock Text="{Binding LinkTitle}" FontWeight="SemiBold" TextWrapping="Wrap" Foreground="{DynamicResource Text.Primary}" Visibility="{Binding LinkTitle, Converter={StaticResource Vis}}" />
                             <TextBlock Text="{Binding LinkDescription}" TextWrapping="Wrap" Foreground="{DynamicResource Text.Secondary}" FontSize="{DynamicResource Font.Small}" MaxHeight="60"
@@ -39,14 +39,14 @@
 
             <DataTemplate x:Key="Body.Media" DataType="{x:Type vm:MessageViewModel}">
                 <StackPanel>
-                    <ContentPresenter Content="{Binding Media}" ContentTemplate="{StaticResource MediaTile}" Margin="-6,-4,-6,0" />
+                    <ContentPresenter x:Name="Tile" Content="{Binding Media}" ContentTemplate="{StaticResource MediaTile}" Margin="-9,-5,-9,0" />
                     <ContentPresenter Content="{Binding}" ContentTemplate="{StaticResource Body.Caption}" />
                 </StackPanel>
             </DataTemplate>
 
             <DataTemplate x:Key="Body.Album" DataType="{x:Type vm:MessageViewModel}">
                 <StackPanel>
-                    <ItemsControl ItemsSource="{Binding AlbumItems}" Margin="-6,-4,-6,0" Width="404">
+                    <ItemsControl ItemsSource="{Binding AlbumItems}" Margin="-9,-5,-9,0" Width="404">
                         <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
                         <ItemsControl.ItemTemplate>
                             <DataTemplate><ContentPresenter Content="{Binding}" ContentTemplate="{StaticResource MediaTile}" Margin="1" /></DataTemplate>
@@ -329,6 +329,14 @@
                     <DataTrigger Binding="{Binding Delivery}" Value="Failed">
                         <Setter TargetName="Retry" Property="Visibility" Value="Visible" />
                     </DataTrigger>
+                    <MultiDataTrigger>
+                        <MultiDataTrigger.Conditions>
+                            <Condition Binding="{Binding IsMediaOnly}" Value="True" />
+                        </MultiDataTrigger.Conditions>
+                        <Setter TargetName="Bubble" Property="Padding" Value="8,4,8,4" />
+                        <Setter TargetName="Bubble" Property="Background" Value="Transparent" />
+                        <Setter TargetName="Bubble" Property="BorderBrush" Value="Transparent" />
+                    </MultiDataTrigger>
                     <DataTrigger Binding="{Binding IsSelected}" Value="True">
                         <Setter TargetName="Highlight" Property="Opacity" Value="0.7" />
                     </DataTrigger>
@@ -349,8 +357,9 @@
                                         Service="{StaticResource ServiceTemplate}" />
 
             <Style x:Key="TimelineItemStyle" TargetType="ListBoxItem">
-                <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+                <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}" />
                 <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                <Setter Property="AutomationProperties.Name" Value="{Binding}" />
                 <Setter Property="RenderTransformOrigin" Value="0.5,0.5" />
                 <Setter Property="RenderTransform"><Setter.Value><ScaleTransform ScaleY="-1" /></Setter.Value></Setter>
                 <Setter Property="Template">

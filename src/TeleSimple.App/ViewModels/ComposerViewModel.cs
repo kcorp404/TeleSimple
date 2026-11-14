@@ -187,6 +187,21 @@ public sealed partial class ComposerViewModel : ObservableObject, IDisposable
         _draftTimer.Start();
     }
 
+    /// <summary>Ctrl+Up / Ctrl+Down: move the reply target to an older / newer message (Telegram Desktop behaviour).</summary>
+    public void MoveReplyTarget(int direction)
+    {
+        var messages = _chat.Items.OfType<MessageViewModel>().Where(m => !m.IsService).ToList(); // newest first
+        if (messages.Count == 0) return;
+        var index = ReplyTo == null ? -1 : messages.IndexOf(ReplyTo);
+        var next = index + (direction > 0 ? 1 : -1);
+        if (next < 0) { ReplyTo = null; return; }
+        if (next >= messages.Count) return;
+        StartReply(messages[next]);
+        ReplyTargetChanged?.Invoke(messages[next]);
+    }
+
+    public event Action<MessageViewModel>? ReplyTargetChanged;
+
     public void StartEdit(MessageViewModel vm)
     {
         if (Editing == null) _savedDraft = Text;

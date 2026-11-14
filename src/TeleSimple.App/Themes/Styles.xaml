@@ -299,6 +299,7 @@
         <Setter Property="Padding" Value="12,9" />
         <Setter Property="FocusVisualStyle" Value="{x:Null}" />
         <Setter Property="ui:Ext.CornerRadius" Value="8" />
+        <Setter Property="ui:Ext.FocusBorderBrush" Value="{DynamicResource Border.Focus}" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="TextBox">
@@ -319,7 +320,7 @@
                             <Setter TargetName="Placeholder" Property="Visibility" Value="Visible" />
                         </Trigger>
                         <Trigger Property="IsKeyboardFocused" Value="True">
-                            <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource Border.Focus}" />
+                            <Setter TargetName="Bd" Property="BorderBrush" Value="{Binding (ui:Ext.FocusBorderBrush), RelativeSource={RelativeSource TemplatedParent}}" />
                         </Trigger>
                         <Trigger Property="IsEnabled" Value="False">
                             <Setter Property="Opacity" Value="0.5" />
@@ -332,11 +333,7 @@
     <Style x:Key="Input.Bare" TargetType="TextBox" BasedOn="{StaticResource Input}">
         <Setter Property="Background" Value="Transparent" />
         <Setter Property="Padding" Value="4,8" />
-        <Style.Triggers>
-            <Trigger Property="IsKeyboardFocused" Value="True">
-                <Setter Property="BorderBrush" Value="Transparent" />
-            </Trigger>
-        </Style.Triggers>
+        <Setter Property="ui:Ext.FocusBorderBrush" Value="Transparent" />
     </Style>
 
     <Style x:Key="Input.Password" TargetType="PasswordBox">

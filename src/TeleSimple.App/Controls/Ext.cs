@@ -23,6 +23,11 @@ public static class Ext
     public static Brush GetPressedBackground(DependencyObject o) => (Brush)o.GetValue(PressedBackgroundProperty);
     public static void SetPressedBackground(DependencyObject o, Brush v) => o.SetValue(PressedBackgroundProperty, v);
 
+    public static readonly DependencyProperty FocusBorderBrushProperty = DependencyProperty.RegisterAttached(
+        "FocusBorderBrush", typeof(Brush), typeof(Ext), new FrameworkPropertyMetadata(null));
+    public static Brush? GetFocusBorderBrush(DependencyObject o) => (Brush?)o.GetValue(FocusBorderBrushProperty);
+    public static void SetFocusBorderBrush(DependencyObject o, Brush? v) => o.SetValue(FocusBorderBrushProperty, v);
+
     public static readonly DependencyProperty PlaceholderProperty = DependencyProperty.RegisterAttached(
         "Placeholder", typeof(string), typeof(Ext), new FrameworkPropertyMetadata(""));
     public static string GetPlaceholder(DependencyObject o) => (string)o.GetValue(PlaceholderProperty);

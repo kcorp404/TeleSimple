@@ -44,6 +44,7 @@ public static class MessageMenu
                     foreach (var emoji in emojis)
                     {
                         var b = new Button { Width = 34, Height = 34, Padding = new Thickness(0), ToolTip = emoji };
+                        System.Windows.Automation.AutomationProperties.SetName(b, "React " + emoji);
                         b.SetResourceReference(FrameworkElement.StyleProperty, "Btn.Base");
                         Ext.SetCornerRadius(b, new CornerRadius(17));
                         var tb = new TextBlock { FontSize = 19, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
