@@ -148,6 +148,58 @@ public sealed class WaStoreTests : IDisposable
     }
 }
 
+public sealed class WaStoreContactTests : IDisposable
+{
+    private readonly string _dir = Path.Combine(Path.GetTempPath(), "telesimple-wa-contacts-" + Guid.NewGuid().ToString("N"));
+
+    public void Dispose()
+    {
+        try { Directory.Delete(_dir, true); } catch (IOException) { }
+    }
+
+    [Fact]
+    public void Phone_contact_names_aliases_and_avatars_persist()
+    {
+        {
+            var store = new WaStore(_dir);
+            Assert.True(store.SetContactName("4479@s.whatsapp.net", "Mum"));
+            Assert.False(store.SetContactName("4479@s.whatsapp.net", "Mum"));
+            Assert.True(store.SetAlias("123@lid", "4479@s.whatsapp.net"));
+            store.SetAvatar("4479@s.whatsapp.net", new WaAvatar { None = true, CheckedAt = 42 });
+            store.Dispose();
+        }
+        var again = new WaStore(_dir);
+        Assert.Equal("Mum", again.GetContactName("4479@s.whatsapp.net"));
+        Assert.Equal("4479@s.whatsapp.net", again.GetAlias("123@lid"));
+        Assert.True(again.GetAvatar("4479@s.whatsapp.net")?.None);
+        Assert.True(again.SetContactName("4479@s.whatsapp.net", null));
+        Assert.Null(again.GetContactName("4479@s.whatsapp.net"));
+    }
+
+    [Fact]
+    public void Poll_and_call_fields_round_trip()
+    {
+        const string jid = "9@s.whatsapp.net";
+        long pollId, callId;
+        {
+            var store = new WaStore(_dir);
+            pollId = store.Add(jid, new WaMessage { WaId = "P", Ts = 10, Kind = "poll", Text = "Lunch?", PollOptions = ["Yes", "No"], PollSecret = "c2VjcmV0" }, out _).Id;
+            var poll = store.Get(jid, pollId)!;
+            poll.PollResults = new() { ["Yes"] = ["a@s.whatsapp.net"] };
+            store.Update(jid, poll);
+            callId = store.Add(jid, new WaMessage { WaId = "call:1", Ts = 20, Kind = "call", CallVideo = true, CallResult = "missed" }, out _).Id;
+            store.Dispose();
+        }
+        var again = new WaStore(_dir);
+        var p = again.Get(jid, pollId)!;
+        Assert.Equal(["Yes", "No"], p.PollOptions);
+        Assert.Single(p.PollResults!["Yes"]);
+        var c = again.Get(jid, callId)!;
+        Assert.True(c.CallVideo);
+        Assert.Equal("missed", c.CallResult);
+    }
+}
+
 public sealed class WaSessionHelperTests
 {
     [Fact]

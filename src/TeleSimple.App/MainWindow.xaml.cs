@@ -77,8 +77,14 @@ public partial class MainWindow : Window
         Taskbar.Overlay = bmp;
     }
 
+    private void UnlockBox_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter && DataContext is ViewModels.MainViewModel vm) { vm.UnlockCommand.Execute(null); e.Handled = true; }
+    }
+
     private void OnPreviewKeyDown(object sender, KeyEventArgs e)
     {
+        if (AppLock.IsLocked) return; // only the lock screen takes input
         var shell = _shell;
         var action = Shortcuts.Match(e);
         if (action == null)
@@ -94,6 +100,10 @@ public partial class MainWindow : Window
         switch (action)
         {
             case "quit": ((App)Application.Current).Quit(); break;
+            case "lock":
+                if (AppLock.IsEnabled) AppLock.Lock();
+                else ViewModels.MainViewModel.Notify("Set a local passcode in Settings → Advanced first.");
+                break;
             case "minimize": WindowState = WindowState.Minimized; break;
             case "search_global": ShellCommands.FocusSearch?.Invoke(); break;
             case "search_chat": if (shell?.ActiveChat is { } c) { if (!c.IsSearchOpen) c.ToggleSearchCommand.Execute(null); ShellCommands.FocusChatSearch?.Invoke(); } break;

@@ -23,6 +23,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <None Include="..\..\native\ntgcalls\bin\ntgcalls.dll" Link="ntgcalls.dll" CopyToOutputDirectory="PreserveNewest" Condition="Exists('..\..\native\ntgcalls\bin\ntgcalls.dll')" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\..\src\TeleSimple.Core\TeleSimple.Core.csproj" />
   </ItemGroup>
 

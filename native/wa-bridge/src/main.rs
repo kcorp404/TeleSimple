@@ -20,8 +20,85 @@ use whatsapp_rust::prelude::*;
 use whatsapp_rust::send::RevokeType;
 use whatsapp_rust::upload::UploadOptions;
 use wacore::download::MediaType;
+use wacore::store::DevicePropsOverride;
+use wacore::types::call::CallAction;
+use whatsapp_rust::features::{GroupCreateOptions, GroupParticipantOptions, GroupSubject, PollVoteCiphertext, message_key, message_range};
 
 type Out = mpsc::UnboundedSender<String>;
+
+/// Chrome's release cadence is four weeks; derive a current-looking major version from the date
+/// so the advertised browser never looks years out of date.
+fn chrome_major() -> u64 {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    const CHROME_131: u64 = 1_731_369_600; // 2024-11-12, Chrome 131 stable
+    131 + now.saturating_sub(CHROME_131) / (28 * 24 * 3600)
+}
+
+fn chrome_user_agent() -> String {
+    format!("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/{}.0.0.0 Safari/537.36", chrome_major())
+}
+
+static HTTP: std::sync::OnceLock<ureq::Agent> = std::sync::OnceLock::new();
+
+/// HTTP agent shared by whatsapp-rust (media, version check) and profile-photo fetches,
+/// presenting itself the way WhatsApp Web in Chrome does.
+fn http_agent() -> ureq::Agent {
+    HTTP.get_or_init(|| {
+        ureq::Agent::config_builder()
+            .user_agent(chrome_user_agent())
+            .http_status_as_error(false)
+            .build()
+            .into()
+    }).clone()
+}
+
+/// WebSocket transport identical to whatsapp-rust's default, plus the headers Chrome sends on
+/// the upgrade request to web.whatsapp.com.
+struct BrowserTransport {
+    language: String,
+}
+
+#[async_trait::async_trait]
+impl wacore::net::TransportFactory for BrowserTransport {
+    async fn create_transport(
+        &self,
+    ) -> Result<(Arc<dyn wacore::net::Transport>, async_channel::Receiver<wacore::net::TransportEvent>), anyhow::Error> {
+        let uri: http::Uri = wacore::net::WHATSAPP_WEB_WS_URL.parse()?;
+        let connector = whatsapp_rust_tokio_transport::default_tls_connector();
+        let mut builder = tokio_websockets::ClientBuilder::from_uri(uri).connector(&connector);
+        let ua = chrome_user_agent();
+        let headers: [(&str, &str); 5] = [
+            ("origin", wacore::net::WHATSAPP_WEB_ORIGIN),
+            ("user-agent", ua.as_str()),
+            ("accept-language", self.language.as_str()),
+            ("cache-control", "no-cache"),
+            ("pragma", "no-cache"),
+        ];
+        for (name, value) in headers {
+            builder = builder
+                .add_header(http::HeaderName::from_static(name), http::HeaderValue::from_str(value)?)
+                .map_err(|e| anyhow::anyhow!("header {name}: {e}"))?;
+        }
+        let (ws, _) = builder.connect().await.map_err(|e| anyhow::anyhow!("WebSocket connect failed: {e}"))?;
+        Ok(whatsapp_rust_tokio_transport::from_websocket(ws))
+    }
+}
+
+fn b64(v: &Value, k: &str) -> Vec<u8> {
+    v.get(k).and_then(|x| x.as_str()).and_then(|x| B64.decode(x).ok()).unwrap_or_default()
+}
+
+/// Message range for app-state actions (lets other devices resolve conflicts like WA Web does).
+fn range_of(cmd: &Value, chat: &Jid) -> Option<whatsapp_rust::features::SyncActionMessageRange> {
+    let id = cmd.get("last_id").and_then(|x| x.as_str()).unwrap_or("");
+    let ts = cmd.get("last_ts").and_then(|x| x.as_i64()).unwrap_or(0);
+    if id.is_empty() || ts == 0 { return None; }
+    let from_me = cmd.get("last_from_me").and_then(|x| x.as_bool()).unwrap_or(false);
+    let participant = cmd.get("last_sender").and_then(|x| x.as_str()).filter(|x| !x.is_empty() && chat.to_string().ends_with("@g.us"))
+        .and_then(|x| Jid::from_str(x).ok());
+    let key = message_key(id, chat, from_me, participant.as_ref());
+    Some(message_range(ts, None, vec![(key, ts)]))
+}
 
 fn emit(out: &Out, value: Value) {
     let _ = out.send(value.to_string());
@@ -130,10 +207,26 @@ fn message_json(chat: &str, id: &str, sender: &str, from_me: bool, ts: i64, push
         o.insert("kind".into(), json!("contact"));
         o.insert("text".into(), json!(c.display_name.clone().unwrap_or_default()));
         o.insert("vcard".into(), json!(c.vcard.clone().unwrap_or_default()));
-    } else if m.poll_creation_message.is_set() || m.poll_creation_message_v3.is_set() {
-        let p = m.poll_creation_message.as_option().or(m.poll_creation_message_v3.as_option());
+    } else if let Some(p) = m.poll_creation_message.as_option()
+        .or(m.poll_creation_message_v2.as_option())
+        .or(m.poll_creation_message_v3.as_option()) {
         o.insert("kind".into(), json!("poll"));
-        o.insert("text".into(), json!(p.and_then(|p| p.name.clone()).unwrap_or_default()));
+        o.insert("text".into(), json!(p.name.clone().unwrap_or_default()));
+        let options: Vec<String> = p.options.iter().filter_map(|x| x.option_name.clone()).collect();
+        o.insert("poll_options".into(), json!(options));
+        o.insert("poll_multi".into(), json!(p.selectable_options_count.unwrap_or(0) != 1));
+        if let Some(secret) = msg.message_context_info.as_option().and_then(|c| c.message_secret.clone()) {
+            o.insert("poll_secret".into(), json!(B64.encode(secret)));
+        }
+        context = p.context_info.as_option();
+    } else if let Some(u) = m.poll_update_message.as_option() {
+        let target = u.poll_creation_message_key.as_option().and_then(|k| k.id.clone()).unwrap_or_default();
+        let vote = u.vote.as_option();
+        o.insert("kind".into(), json!("poll_vote"));
+        o.insert("target".into(), json!(target));
+        o.insert("enc_payload".into(), json!(B64.encode(vote.and_then(|v| v.enc_payload.clone()).unwrap_or_default())));
+        o.insert("enc_iv".into(), json!(B64.encode(vote.and_then(|v| v.enc_iv.clone()).unwrap_or_default())));
+        return Some(v);
     } else {
         // Receipts of protocol housekeeping (sender key distribution etc.) carry no visible content.
         if m.sender_key_distribution_message.is_set() || m.message_context_info.is_set() && m.compute_size(&mut Default::default()) < 64 {
@@ -182,6 +275,25 @@ fn emit_history(out: &Out, hs: &wa::HistorySync) {
     if !names.is_empty() {
         emit(out, json!({"t": "pushnames", "names": names}));
     }
+    let maps: Vec<Value> = hs.phone_number_to_lid_mappings.iter()
+        .filter_map(|m| Some(json!({"pn": m.pn_jid.clone()?, "lid": m.lid_jid.clone()?})))
+        .collect();
+    if !maps.is_empty() {
+        emit(out, json!({"t": "lid_map", "maps": maps}));
+    }
+    let calls: Vec<Value> = hs.call_log_records.iter().map(|c| json!({
+        "call_id": c.call_id.clone().unwrap_or_default(),
+        "creator": c.call_creator_jid.clone().unwrap_or_default(),
+        "group": c.group_jid.clone().unwrap_or_default(),
+        "ts": c.start_time.unwrap_or(0),
+        "duration": c.duration.unwrap_or(0),
+        "incoming": c.is_incoming.unwrap_or(false),
+        "video": c.is_video.unwrap_or(false),
+        "result": c.call_result.map(|r| r as i32).unwrap_or(-1),
+    })).collect();
+    if !calls.is_empty() {
+        emit(out, json!({"t": "call_log", "calls": calls}));
+    }
     for c in &hs.conversations {
         let mut messages = Vec::new();
         for hm in &c.messages {
@@ -207,6 +319,8 @@ fn emit_history(out: &Out, hs: &wa::HistorySync) {
             "archived": c.archived.unwrap_or(false),
             "read_only": c.read_only.unwrap_or(false),
             "description": c.description.clone().unwrap_or_default(),
+            "pn": c.pn_jid.clone().unwrap_or_default(),
+            "lid": c.lid_jid.clone().unwrap_or_default(),
             "messages": messages,
         }));
     }
@@ -263,6 +377,27 @@ async fn handle_event(event: Arc<Event>, client: Arc<Client>, out: Out, connecte
         Event::DeleteChatUpdate(p) => emit(&out, json!({"t": "chat_deleted", "jid": jid_str(&p.jid)})),
         Event::ClearChatUpdate(p) => emit(&out, json!({"t": "chat_cleared", "jid": jid_str(&p.jid)})),
         Event::GroupUpdate(g) => emit(&out, json!({"t": "group_changed", "jid": jid_str(&g.group_jid)})),
+        // Names as saved in the phone's address book (app-state "contact" mutations).
+        Event::ContactUpdate(c) => emit(&out, json!({"t": "contact", "jid": jid_str(&c.jid),
+            "full_name": c.action.full_name.clone().unwrap_or_default(),
+            "first_name": c.action.first_name.clone().unwrap_or_default(),
+            "lid": c.action.lid_jid.clone().unwrap_or_default(),
+            "pn": c.action.pn_jid.clone().unwrap_or_default()})),
+        Event::ContactNumberChanged(c) => emit(&out, json!({"t": "number_changed", "old": jid_str(&c.old_jid), "new": jid_str(&c.new_jid)})),
+        Event::IncomingCall(c) => {
+            let from = jid_str(&c.from);
+            let ts = c.timestamp.timestamp();
+            match &c.action {
+                CallAction::Offer { call_id, is_video, group_jid, .. } => emit(&out, json!({"t": "call", "kind": "offer", "from": from,
+                    "call_id": call_id, "video": is_video, "group": group_jid.as_ref().map(jid_str), "ts": ts, "offline": c.offline})),
+                CallAction::Terminate { call_id, .. } => emit(&out, json!({"t": "call", "kind": "terminate", "from": from, "call_id": call_id, "ts": ts})),
+                CallAction::Reject { call_id, .. } => emit(&out, json!({"t": "call", "kind": "reject", "from": from, "call_id": call_id, "ts": ts})),
+                CallAction::Accept { call_id, .. } => emit(&out, json!({"t": "call", "kind": "accept", "from": from, "call_id": call_id, "ts": ts})),
+                _ => {}
+            }
+        }
+        Event::MissedCall(c) => emit(&out, json!({"t": "call", "kind": "missed", "from": jid_str(&c.from), "call_id": c.call_id, "ts": c.timestamp.timestamp()})),
+        Event::CallEndedElsewhere(c) => emit(&out, json!({"t": "call", "kind": "elsewhere", "from": jid_str(&c.from), "call_id": c.call_id, "ts": c.timestamp.timestamp()})),
         Event::HistorySync(lazy) => {
             if let Some(hs) = lazy.get() {
                 emit_history(&out, hs);
@@ -448,6 +583,129 @@ async fn run_command(client: Arc<Client>, cmd: Value) -> anyhow::Result<Value> {
             let r = client.send_message(chat, msg).await.map_err(|e| anyhow::anyhow!("{e:?}"))?;
             Ok(json!({"message_id": r.message_id, "blob": blob}))
         }
+        "mark_chat_read" => {
+            let jid = parse_jid(s(&cmd, "jid"))?;
+            let read = cmd.get("read").and_then(|b| b.as_bool()).unwrap_or(true);
+            let range = range_of(&cmd, &jid);
+            client.chat_actions().mark_chat_as_read(&jid, read, range).await.map_err(|e| anyhow::anyhow!("{e}"))?;
+            Ok(json!({}))
+        }
+        "delete_chat" => {
+            let jid = parse_jid(s(&cmd, "jid"))?;
+            let range = range_of(&cmd, &jid);
+            client.chat_actions().delete_chat(&jid, true, range).await.map_err(|e| anyhow::anyhow!("{e}"))?;
+            Ok(json!({}))
+        }
+        "clear_chat" => {
+            let jid = parse_jid(s(&cmd, "jid"))?;
+            let range = range_of(&cmd, &jid);
+            client.chat_actions().clear_chat(&jid, false, true, range).await.map_err(|e| anyhow::anyhow!("{e}"))?;
+            Ok(json!({}))
+        }
+        "delete_for_me" => {
+            let chat = parse_jid(s(&cmd, "chat"))?;
+            let from_me = cmd.get("from_me").and_then(|b| b.as_bool()).unwrap_or(false);
+            let participant = match s(&cmd, "sender") { "" => None, x if chat.to_string().ends_with("@g.us") => Some(parse_jid(x)?), _ => None };
+            let ts = cmd.get("ts").and_then(|x| x.as_i64());
+            client.chat_actions().delete_message_for_me(&chat, participant.as_ref(), s(&cmd, "target"), from_me, true, ts)
+                .await.map_err(|e| anyhow::anyhow!("{e}"))?;
+            Ok(json!({}))
+        }
+        "block" | "unblock" => {
+            let jid = parse_jid(s(&cmd, "jid"))?;
+            if name == "block" { client.blocking().block(&jid).await } else { client.blocking().unblock(&jid).await }
+                .map_err(|e| anyhow::anyhow!("{e}"))?;
+            Ok(json!({}))
+        }
+        "blocklist" => {
+            let list = client.blocking().get_blocklist().await.map_err(|e| anyhow::anyhow!("{e}"))?;
+            let jids: Vec<String> = list.iter().map(|e| jid_str(&e.jid)).collect();
+            Ok(json!({"jids": jids}))
+        }
+        "create_group" => {
+            let participants: Vec<GroupParticipantOptions> = cmd.get("participants").and_then(|v| v.as_array())
+                .map(|a| a.iter().filter_map(|x| x.as_str()).filter_map(|x| Jid::from_str(x).ok()).map(GroupParticipantOptions::new).collect())
+                .unwrap_or_default();
+            let options = GroupCreateOptions::builder().subject(s(&cmd, "subject")).participants(participants).build();
+            let created = client.groups().create_group(options).await.map_err(|e| anyhow::anyhow!("{e}"))?;
+            Ok(group_json(&created.metadata))
+        }
+        "leave_group" => {
+            let jid = parse_jid(s(&cmd, "jid"))?;
+            client.groups().leave(jid).await.map_err(|e| anyhow::anyhow!("{e}"))?;
+            Ok(json!({}))
+        }
+        "set_subject" => {
+            let jid = parse_jid(s(&cmd, "jid"))?;
+            let subject = GroupSubject::new(s(&cmd, "subject"))?;
+            client.groups().set_subject(jid, subject).await.map_err(|e| anyhow::anyhow!("{e}"))?;
+            Ok(json!({}))
+        }
+        "avatar" => {
+            let jid = parse_jid(s(&cmd, "jid"))?;
+            let preview = cmd.get("preview").and_then(|b| b.as_bool()).unwrap_or(true);
+            let pic = client.contacts().get_profile_picture(&jid, preview).await.map_err(|e| anyhow::anyhow!("{e}"))?;
+            let Some(pic) = pic else { return Ok(json!({"none": true})) };
+            if s(&cmd, "known_id") == pic.id { return Ok(json!({"id": pic.id, "unchanged": true})); }
+            let url = pic.url.clone();
+            let path = s(&cmd, "path").to_string();
+            let bytes = tokio::task::spawn_blocking(move || -> anyhow::Result<Vec<u8>> {
+                let mut resp = http_agent().get(&url).header("accept", "image/avif,image/webp,image/apng,image/*,*/*;q=0.8").call()?;
+                if resp.status().as_u16() >= 400 { anyhow::bail!("profile photo HTTP {}", resp.status()); }
+                Ok(resp.body_mut().with_config().limit(8 * 1024 * 1024).read_to_vec()?)
+            }).await??;
+            tokio::fs::write(&path, &bytes).await?;
+            Ok(json!({"id": pic.id, "path": path}))
+        }
+        "set_photo" => {
+            let data = tokio::fs::read(s(&cmd, "path")).await?;
+            client.profile().set_profile_picture(data).await.map_err(|e| anyhow::anyhow!("{e}"))?;
+            Ok(json!({}))
+        }
+        "forward" => {
+            let chat = parse_jid(s(&cmd, "chat"))?;
+            let mut ctx = wa::ContextInfo::default();
+            ctx.is_forwarded = Some(true);
+            ctx.forwarding_score = Some(1);
+            let blob = b64(&cmd, "blob");
+            let msg = if blob.is_empty() {
+                wa::Message::text_with_context(s(&cmd, "text").to_string(), ctx)
+            } else {
+                let mut m = wa::Message::decode_from_slice(&blob).map_err(|e| anyhow::anyhow!("{e:?}"))?;
+                if let Some(x) = m.image_message.as_option_mut() { x.context_info = MessageField::some(ctx); }
+                else if let Some(x) = m.video_message.as_option_mut() { x.context_info = MessageField::some(ctx); }
+                else if let Some(x) = m.audio_message.as_option_mut() { x.context_info = MessageField::some(ctx); }
+                else if let Some(x) = m.document_message.as_option_mut() { x.context_info = MessageField::some(ctx); }
+                else if let Some(x) = m.sticker_message.as_option_mut() { x.context_info = MessageField::some(ctx); }
+                else { anyhow::bail!("nothing to forward") }
+                m
+            };
+            let r = client.send_message(chat, msg).await.map_err(|e| anyhow::anyhow!("{e:?}"))?;
+            Ok(json!({"message_id": r.message_id}))
+        }
+        "poll_vote" => {
+            let chat = parse_jid(s(&cmd, "chat"))?;
+            let creator = parse_jid(s(&cmd, "creator"))?;
+            let options: Vec<String> = cmd.get("options").and_then(|v| v.as_array())
+                .map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default();
+            let r = client.polls().vote(chat, s(&cmd, "target"), &creator, &b64(&cmd, "secret"), &options)
+                .await.map_err(|e| anyhow::anyhow!("{e}"))?;
+            Ok(json!({"message_id": r.message_id}))
+        }
+        "poll_tally" => {
+            let creator = parse_jid(s(&cmd, "creator"))?;
+            let options: Vec<String> = cmd.get("options").and_then(|v| v.as_array())
+                .map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default();
+            let raw: Vec<(Jid, Vec<u8>, Vec<u8>)> = cmd.get("votes").and_then(|v| v.as_array()).map(|a| a.iter().filter_map(|v| {
+                Some((Jid::from_str(v.get("voter")?.as_str()?).ok()?, b64(v, "payload"), b64(v, "iv")))
+            }).collect()).unwrap_or_default();
+            let votes: Vec<(&Jid, PollVoteCiphertext<'_>)> = raw.iter()
+                .map(|(j, p, iv)| (j, PollVoteCiphertext { enc_payload: p, enc_iv: iv })).collect();
+            let results = client.polls().aggregate_votes(&options, &votes, &b64(&cmd, "secret"), s(&cmd, "target"), &creator)
+                .await.map_err(|e| anyhow::anyhow!("{e}"))?;
+            let list: Vec<Value> = results.iter().map(|r| json!({"name": r.name, "voters": r.voters})).collect();
+            Ok(json!({"results": list}))
+        }
         "groups" => {
             let map = client.groups().get_participating().await.map_err(|e| anyhow::anyhow!("{e}"))?;
             let list: Vec<Value> = map.values().map(group_json).collect();
@@ -470,6 +728,7 @@ fn main() {
     let args: Vec<String> = std::env::args().collect();
     let db = args.iter().position(|a| a == "--db").and_then(|i| args.get(i + 1)).cloned().unwrap_or_else(|| "whatsapp.db".into());
     let phone = args.iter().position(|a| a == "--phone").and_then(|i| args.get(i + 1)).cloned();
+    let language = args.iter().position(|a| a == "--lang").and_then(|i| args.get(i + 1)).cloned().unwrap_or_else(|| "en-US,en;q=0.9".into());
 
     let rt = tokio::runtime::Builder::new_multi_thread().enable_all().build().expect("tokio runtime");
     rt.block_on(async move {
@@ -495,8 +754,15 @@ fn main() {
         let connected = Arc::new(OnceCell::new());
         let out = tx.clone();
         let conn = connected.clone();
+        // Present as WhatsApp Web in Chrome on Windows: the linked-devices list shows
+        // "Chrome (Windows)", and HTTP/WebSocket requests carry Chrome's headers.
         let mut builder = Bot::builder()
             .with_backend(store)
+            .with_transport_factory(BrowserTransport { language: language.clone() })
+            .with_http_client(whatsapp_rust_ureq_http_client::UreqHttpClient::with_agent(http_agent()))
+            .with_device_props(DevicePropsOverride::new()
+                .with_os("Windows")
+                .with_platform_type(wa::device_props::PlatformType::CHROME))
             .on_event(move |event, client| handle_event(event, client, out.clone(), conn.clone()));
         if let Some(p) = phone {
             builder = builder.with_pair_code(PairCodeOptions { phone_number: p, ..Default::default() });

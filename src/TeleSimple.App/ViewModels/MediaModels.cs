@@ -150,6 +150,8 @@ public sealed partial class MediaModel : ObservableObject
     [ObservableProperty] private bool _isPlaying;
     [ObservableProperty] private bool _spoilerRevealed;
     [ObservableProperty] private bool _imageFailed;
+    [ObservableProperty] private string? _lottiePath;
+    public bool IsLottie { get; private set; }
 
     public MediaModel(TdSession session, long chatId, long messageId, MediaKind kind, TdApi.MessageContent content, bool autoDownload)
     {
@@ -194,9 +196,17 @@ public sealed partial class MediaModel : ObservableObject
                 var st = s.Sticker;
                 StickerEmoji = st?.Emoji;
                 AspectWidth = Math.Max(1, st?.Width ?? 512); AspectHeight = Math.Max(1, st?.Height ?? 512);
-                // Static WebP stickers render directly; animated (TGS/WebM) show their static thumbnail.
+                // WebP renders directly; TGS (Lottie) animates via LottieView once downloaded;
+                // WebM video stickers show their static thumbnail.
                 _displayFile = st?.Format is TdApi.StickerFormat.StickerFormatWebp ? st.Sticker_ : st?.Thumbnail?.File;
                 IsBlurred = false;
+                if (st?.Format is TdApi.StickerFormat.StickerFormatTgs && st.Sticker_ != null)
+                {
+                    IsLottie = true;
+                    Main = new FileTransfer(session, st.Sticker_) { ChatId = chatId, MessageId = messageId };
+                    if (Main.IsDownloaded) LottiePath = Main.LocalPath;
+                    Main.Completed += t => AppHost.Current.Post(() => LottiePath = t.LocalPath);
+                }
                 break;
             }
             case TdApi.MessageContent.MessageVideoNote vn:
@@ -228,6 +238,7 @@ public sealed partial class MediaModel : ObservableObject
     /// <summary>Called when the bubble scrolls into view: fetch the display image per auto-download rules.</summary>
     public async void Realize()
     {
+        if (IsLottie && Main is { IsDownloaded: false } lottie && _autoDownload) lottie.Download();
         if (_realized) return;
         _realized = true;
         var file = _displayFile ?? _thumbFile;

@@ -17,13 +17,13 @@
 7. UI automation tests (FlaUI) for the signed-in shell.
 8. Localisation framework (strings are already centralised in views).
 
-## WhatsApp (unofficial)
+## Calls, WhatsApp and recent additions
 
-- Run the WhatsApp path against a real account and fix what that turns up.
-- Contact names from WhatsApp's app-state sync, profile photos, forwarding, group creation.
-- Merge LID and phone-number JIDs for the same person.
+- Place real Telegram calls (audio + video) and fix what that turns up.
+- Run the WhatsApp path against a real account (names, read sync, avatars, polls, groups).
+- Stories viewer, bot web apps (WebView2), group video chats, WebM video stickers, round video recording.
+- WhatsApp calls in TeleSimple (whatsapp-rust has a VoIP module; needs audio I/O and UI).
 
 ## Later
-- Calls (tgcalls) — large dependency; evaluate separately.
 - Chat folder editor, archive settings, auto-delete timers, admin rights editor.
 - Code signing for the installer.

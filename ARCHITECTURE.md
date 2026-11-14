@@ -125,11 +125,33 @@ TdSession (TDLib)          WaSession : TdSession
   markup (`*bold*`, `_italic_`, `~strike~`, `` `code` ``, ```` ``` ````) and parses incoming markup back.
 - Linking: QR (`qr` events) or the 8-character phone pairing code (`pair_phone`). A linked account
   opens offline-first from its local store and reconnects in the background.
-- UI differences are limited to where WhatsApp genuinely differs: no channels, calls, folders,
-  secret chats, usernames, last names, privacy/session/proxy pages, scheduled/silent sends or
-  sticker/GIF panels; a single name + About in the profile; "Message yourself" instead of Saved
-  Messages; local-only delete/clear wording; a read-receipts toggle; and the quiet
-  "use at your own risk" chip in the title bar.
+- Names come from the phone's address book (app-state `contact` mutations), then push names;
+  LIDs are mapped to phone-number JIDs from history-sync mappings and contact actions so one person
+  is one chat. Profile photos, blocking, group create/leave/rename, forwarding, poll voting and
+  tallies (via whatsapp-rust's poll crypto) and the call log (history sync + live call stanzas) are
+  supported; calls themselves are answered on the phone.
+- Identity: device props register as Chrome on Windows; a custom transport adds Chrome's upgrade
+  headers; the HTTP client uses Chrome's User-Agent (version derived from Chrome's release cadence).
+- UI differences are limited to where WhatsApp genuinely differs: no channels, folders, secret
+  chats, usernames, last names, privacy/session/proxy pages, scheduled/silent sends or sticker/GIF
+  panels; a single name + About in the profile; "Message yourself" instead of Saved Messages.
+
+## Calls (Telegram)
+
+```
+CallManager (App)  ── TDLib: createCall / acceptCall / discardCall / sendCallSignalingData / sendCallRating
+      │ updateCall, updateNewCallSignalingData
+CallEngine (Core)  ── P/Invoke → ntgcalls.dll (NTgCalls 3.0.5: WebRTC + tgcalls)
+```
+
+TDLib performs the Diffie-Hellman exchange and returns `callStateReady` (encryption key, servers,
+protocol, custom parameters). `CallEngine` feeds that to NTgCalls with `ntg_skip_exchange` +
+`ntg_connect_p2p`, relays tgcalls signalling both ways, and returns decoded video frames (I420 →
+BGRA) for the call window. The protocol advertised to TDLib comes from `ntg_get_protocol`, so the
+layers and library versions match the engine. Devices are enumerated by the app (Core Audio
+endpoints, DirectShow cameras) and passed in NTgCalls' metadata format, because the library's own
+device listing aborts on some Windows setups. After call media has run, the process is ended with
+TerminateProcess at quit, since NTgCalls' WebRTC threads deadlock in DLL unload.
 
 ## Notifications
 

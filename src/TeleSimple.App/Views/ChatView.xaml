@@ -404,6 +404,24 @@
                     <TextBlock x:Name="Subtitle" Text="{Binding Subtitle}" Style="{StaticResource Text.Caption}" FontSize="12.5" TextTrimming="CharacterEllipsis" />
                 </StackPanel>
                 <StackPanel Grid.Column="3" Orientation="Horizontal">
+                    <Button Style="{StaticResource Btn.Outline}" Padding="10,4" Margin="0,0,6,0" Command="{Binding PickTopicCommand}" AutomationProperties.Name="Topics"
+                            Visibility="{Binding IsForum, Converter={StaticResource Vis}}" ToolTip="Choose a topic">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="&#xE8FD;" Style="{StaticResource Icon}" FontSize="12" Margin="0,0,6,0" VerticalAlignment="Center" />
+                            <TextBlock VerticalAlignment="Center" MaxWidth="180" TextTrimming="CharacterEllipsis">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="Text" Value="{Binding TopicTitle}" />
+                                        <Style.Triggers><DataTrigger Binding="{Binding TopicTitle}" Value="{x:Null}"><Setter Property="Text" Value="All topics" /></DataTrigger></Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                        </StackPanel>
+                    </Button>
+                    <Button Style="{StaticResource Btn.Icon}" Content="&#xE717;" Command="{Binding CallCommand}" ToolTip="Call" AutomationProperties.Name="Call"
+                            Visibility="{Binding CanCall, Converter={StaticResource Vis}}" />
+                    <Button Style="{StaticResource Btn.Icon}" Content="&#xE714;" Command="{Binding VideoCallCommand}" ToolTip="Video call" AutomationProperties.Name="Video call" Margin="0,0,4,0"
+                            Visibility="{Binding CanCall, Converter={StaticResource Vis}}" />
                     <ToggleButton Style="{StaticResource Btn.Toggle}" Content="&#xE721;" IsChecked="{Binding IsSearchOpen, Mode=TwoWay}" ToolTip="Search in chat (Ctrl+F)" AutomationProperties.Name="Search in chat" />
                     <ToggleButton Style="{StaticResource Btn.Toggle}" Content="&#xE946;" IsChecked="{Binding Shell.IsInfoOpen, Mode=TwoWay}" ToolTip="Profile" Margin="4,0" AutomationProperties.Name="Profile" />
                     <Button x:Name="MoreButton" Style="{StaticResource Btn.Icon}" Content="&#xE712;" Click="More_Click" ToolTip="More" AutomationProperties.Name="More actions" />
@@ -545,6 +563,28 @@
                             </Border>
                             <Button Grid.Column="2" Style="{StaticResource Btn.Icon}" Content="&#xE711;" Command="{Binding CancelContextCommand}" ToolTip="Cancel (Esc)" />
                         </Grid>
+                        <!-- inline bot results ("@bot query") -->
+                        <Border Margin="8,6,10,0" CornerRadius="10" BorderThickness="1" BorderBrush="{DynamicResource Border.Subtle}" Background="{DynamicResource Bg.Popup}"
+                                Visibility="{Binding HasInlineResults, Converter={StaticResource Vis}}">
+                            <DockPanel>
+                                <TextBlock DockPanel.Dock="Top" Text="{Binding InlineBotName}" Style="{StaticResource Text.Caption}" Margin="12,8,12,2" />
+                                <ListBox ItemsSource="{Binding InlineResults}" MaxHeight="240" BorderThickness="0" Background="Transparent"
+                                         ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="Bot results">
+                                    <ListBox.ItemTemplate>
+                                        <DataTemplate>
+                                            <Button Style="{StaticResource Btn.Base}" HorizontalContentAlignment="Stretch" Padding="10,6"
+                                                    Command="{Binding DataContext.SendInlineResultCommand, RelativeSource={RelativeSource AncestorType=ListBox}}" CommandParameter="{Binding}">
+                                                <StackPanel>
+                                                    <TextBlock FontWeight="SemiBold" TextTrimming="CharacterEllipsis"><Run Text="{Binding Title, Mode=OneWay}" /><Run Text="  " /><Run Text="{Binding Kind, Mode=OneWay}" Foreground="{DynamicResource Text.Tertiary}" FontWeight="Normal" FontSize="11" /></TextBlock>
+                                                    <TextBlock Text="{Binding Description}" Style="{StaticResource Text.Caption}" TextTrimming="CharacterEllipsis"
+                                                               Visibility="{Binding Description, Converter={StaticResource Vis}}" />
+                                                </StackPanel>
+                                            </Button>
+                                        </DataTemplate>
+                                    </ListBox.ItemTemplate>
+                                </ListBox>
+                            </DockPanel>
+                        </Border>
                         <Grid Margin="8,6,10,8">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="Auto" />
@@ -559,7 +599,27 @@
                                      PreviewKeyDown="Composer_PreviewKeyDown" AutomationProperties.Name="Message" />
                             <Button x:Name="EmojiButton" Grid.Column="2" Style="{StaticResource Btn.Icon}" Content="&#xE76E;" VerticalAlignment="Bottom" Margin="0,0,0,3" Click="Emoji_Click" ToolTip="Emoji, stickers and GIFs" AutomationProperties.Name="Emoji" />
                             <Button x:Name="SendButton" Grid.Column="3" Style="{StaticResource Btn.Icon}" Content="&#xE724;" VerticalAlignment="Bottom" Margin="4,0,0,3" Foreground="{DynamicResource Accent}"
-                                    Command="{Binding SendCommand}" ToolTip="Send (right-click for more options)" MouseRightButtonUp="Send_RightClick" AutomationProperties.Name="Send" />
+                                    Command="{Binding SendCommand}" ToolTip="Send (right-click for more options)" MouseRightButtonUp="Send_RightClick" AutomationProperties.Name="Send"
+                                    Visibility="{Binding ShowMicButton, Converter={StaticResource NotVis}}" />
+                            <Button Grid.Column="3" Style="{StaticResource Btn.Icon}" Content="&#xE720;" VerticalAlignment="Bottom" Margin="4,0,0,3"
+                                    Command="{Binding StartRecordingCommand}" ToolTip="Record a voice message" AutomationProperties.Name="Record voice message"
+                                    Visibility="{Binding ShowMicButton, Converter={StaticResource Vis}}" />
+                            <!-- voice recording bar -->
+                            <Grid Grid.ColumnSpan="4" Background="{DynamicResource Bg.Surface}" Visibility="{Binding IsRecording, Converter={StaticResource Vis}}">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <Ellipse Width="10" Height="10" Fill="{DynamicResource Danger}" Margin="10,0,10,0" VerticalAlignment="Center" />
+                                <TextBlock Grid.Column="1" Text="{Binding RecordingTime}" VerticalAlignment="Center" FontFamily="{StaticResource MonoFont}" />
+                                <ProgressBar Grid.Column="2" Height="3" Margin="14,0" VerticalAlignment="Center" Maximum="1" Value="{Binding RecordingLevel, Mode=OneWay}" />
+                                <Button Grid.Column="3" Style="{StaticResource Btn.Ghost}" Content="Cancel" Command="{Binding CancelRecordingCommand}" AutomationProperties.Name="Cancel recording" />
+                                <Button Grid.Column="4" Style="{StaticResource Btn.Icon}" Content="&#xE724;" Foreground="{DynamicResource Accent}" Margin="4,0,0,0"
+                                        Command="{Binding SendRecordingCommand}" ToolTip="Send voice message" AutomationProperties.Name="Send voice message" />
+                            </Grid>
                         </Grid>
                     </StackPanel>
                     </Grid>

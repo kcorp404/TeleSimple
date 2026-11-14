@@ -86,6 +86,53 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
     public AvatarModel? Avatar => _shell.MyAvatar;
     public string Version => AppHost.Current.ApplicationVersionString;
 
+    // ---- local passcode
+    public bool HasPasscode => AppLock.IsEnabled;
+    public int[] AutoLockChoices { get; } = [0, 1, 5, 15, 60, 300];
+    public int AutoLockMinutes { get => S.AutoLockMinutes; set { S.AutoLockMinutes = value; Save("lock"); } }
+
+    [RelayCommand]
+    private void SetPasscode()
+    {
+        var code = Dialogs.NewPasscode(HasPasscode);
+        if (code == null) return;
+        AppLock.SetPasscode(code);
+        OnPropertyChanged(nameof(HasPasscode));
+        MainViewModel.Notify("Passcode set. Press Ctrl+L to lock.");
+    }
+
+    [RelayCommand]
+    private void RemovePasscode()
+    {
+        if (!HasPasscode) return;
+        var current = Dialogs.Passcode("Turn off passcode", "Enter your current passcode.");
+        if (current == null) return;
+        if (!AppLock.Verify(current)) { MainViewModel.Notify("Wrong passcode.", true); return; }
+        AppLock.SetPasscode(null);
+        OnPropertyChanged(nameof(HasPasscode));
+        MainViewModel.Notify("Passcode turned off.");
+    }
+
+    // ---- calls (Telegram)
+    public ObservableCollection<Core.Calls.CallDevice> Microphones { get; } = [];
+    public ObservableCollection<Core.Calls.CallDevice> Speakers { get; } = [];
+    public ObservableCollection<Core.Calls.CallDevice> Cameras { get; } = [];
+    public bool CallsAvailable => IsTelegram && CallManager.IsAvailable;
+    public string? CallMicrophone { get => S.CallMicrophone ?? Microphones.FirstOrDefault()?.Id; set { S.CallMicrophone = value; Save(); } }
+    public string? CallSpeaker { get => S.CallSpeaker ?? Speakers.FirstOrDefault()?.Id; set { S.CallSpeaker = value; Save(); } }
+    public string? CallCamera { get => S.CallCamera ?? Cameras.FirstOrDefault()?.Id; set { S.CallCamera = value; Save(); } }
+
+    private async Task LoadCallDevicesAsync()
+    {
+        var d = await CallManager.RefreshDevicesAsync();
+        Microphones.Clear(); foreach (var x in d.Microphones) Microphones.Add(x);
+        Speakers.Clear(); foreach (var x in d.Speakers) Speakers.Add(x);
+        Cameras.Clear(); foreach (var x in d.Cameras) Cameras.Add(x);
+        OnPropertyChanged(nameof(CallMicrophone));
+        OnPropertyChanged(nameof(CallSpeaker));
+        OnPropertyChanged(nameof(CallCamera));
+    }
+
     // ---- platform-specific wording (the settings page adapts to the open account)
     public bool IsWhatsApp => _session.IsWhatsApp;
     public bool IsTelegram => !_session.IsWhatsApp;
@@ -96,7 +143,7 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
         ? "Removes TeleSimple from your WhatsApp linked devices and deletes its local history on this PC. Your phone keeps all chats."
         : "Sign out of this account on this PC. Other devices stay signed in.";
     public string ProfileHint => IsWhatsApp
-        ? "Your name is what people see when you message them; About is the short status on your profile. Change your profile photo on your phone."
+        ? "Your name is what people see when you message them; About is the short status on your profile."
         : "";
     public string DefaultsTitle => IsWhatsApp ? "DEFAULTS FOR THIS ACCOUNT ON THIS PC" : "TELEGRAM DEFAULTS (SYNCED WITH YOUR ACCOUNT)";
     public string NotificationsHint => IsWhatsApp
@@ -109,21 +156,12 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
         ? "This beta ships in English only. Dates, times and numbers follow your Windows region settings."
         : "This beta ships in English only. Dates, times and numbers follow your Windows region settings. Message translation uses Telegram's translation service (Chat settings).";
     public string AboutText => IsWhatsApp
-        ? "This account connects through whatsapp-rust, an open-source, unofficial implementation of the WhatsApp Web multi-device protocol (MIT licence). WhatsApp is a trademark of WhatsApp LLC; TeleSimple is not affiliated with or endorsed by WhatsApp or Meta. Use at your own risk: WhatsApp's Terms of Service don't permit third-party clients."
+        ? "This account connects as a linked device through whatsapp-rust, an open-source implementation of the WhatsApp Web multi-device protocol (MIT licence). WhatsApp is a trademark of WhatsApp LLC; TeleSimple is not affiliated with WhatsApp or Meta."
         : "TeleSimple is an independent, unofficial Telegram client for Windows. It uses TDLib (Telegram Database Library, Boost Software License 1.0) and Telegram's official API. Telegram is a trademark of Telegram FZ-LLC; TeleSimple is not affiliated with or endorsed by Telegram.";
     public string EncryptionText => IsWhatsApp
         ? "WhatsApp messages are end-to-end encrypted (Signal protocol). Your phone is the primary device; the history shown here is kept only on this PC, in this account's data folder."
         : "Cloud chats use Telegram's client-server encryption (MTProto) and are stored on Telegram's servers. Only Secret Chats are end-to-end encrypted.";
-    public bool ReadReceipts
-    {
-        get => S.WhatsAppReadReceipts;
-        set
-        {
-            S.WhatsAppReadReceipts = value;
-            Save();
-            if (_session is Core.WhatsApp.WaSession wa) wa.AppSettingsSendReadReceipts = value;
-        }
-    }
+
     public string DataFolder => AppHost.Current.Paths.Root;
 
     [ObservableProperty] private string _section = "account";
@@ -254,6 +292,9 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
                     await LoadStorageAsync();
                     await LoadDownloadsAsync();
                     break;
+                case "calls":
+                    await LoadCallDevicesAsync();
+                    break;
                 case "network":
                     await LoadProxiesAsync();
                     break;
@@ -293,7 +334,18 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
     {
         var dlg = new Microsoft.Win32.OpenFileDialog { Filter = "Images|*.jpg;*.jpeg;*.png;*.webp;*.bmp" };
         if (dlg.ShowDialog() != true) return;
-        await MainViewModel.Try(() => _session.SetProfilePhotoAsync(dlg.FileName), "Profile photo updated");
+        var path = dlg.FileName;
+        if (IsWhatsApp)
+        {
+            // WhatsApp profile photos are square JPEGs (640 px, as the official apps upload).
+            try { path = Services.ImageTools.SquareJpeg(dlg.FileName, 640, AppHost.Current.Paths.TempDirectory); }
+            catch (Exception ex) when (ex is System.IO.IOException or NotSupportedException or InvalidOperationException or System.Runtime.InteropServices.COMException)
+            {
+                MainViewModel.Notify("That image couldn't be read.", true);
+                return;
+            }
+        }
+        await MainViewModel.Try(() => _session.SetProfilePhotoAsync(path), "Profile photo updated");
     }
 
     [RelayCommand]

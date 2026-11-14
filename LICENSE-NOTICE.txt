@@ -33,6 +33,12 @@ Third-party components
 - QRCoder — MIT — https://github.com/codebude/QRCoder
 - .NET runtime and WPF — MIT
 - Microsoft Visual C++ runtime — redistributed under the Microsoft Visual Studio redistribution terms
+- NTgCalls (ntgcalls.dll, call media engine) — LGPL-3.0 — https://github.com/pytgcalls/ntgcalls
+  Loaded dynamically and unmodified; replace ntgcalls.dll with your own build if you wish. Its own
+  third-party notices (WebRTC, FFmpeg components, etc.) ship in licenses\ntgcalls-THIRD_PARTY_NOTICES.md.
+- NAudio — MIT — https://github.com/naudio/NAudio
+- Concentus / Concentus.OggFile (Opus) — BSD-3-Clause — https://github.com/lostromb/concentus
+- SkiaSharp / Skottie — MIT (Skia: BSD-3-Clause) — https://github.com/mono/SkiaSharp
 - whatsapp-rust, wacore, waproto, whatsapp-rust-sqlite-storage — MIT — https://github.com/oxidezap/whatsapp-rust
   (telesimple-wa.exe also statically links the Rust crates listed by `cargo tree` in native/wa-bridge,
   under MIT / Apache-2.0 / BSD-style licences, including tokio, serde, rusqlite and SQLite (public domain))

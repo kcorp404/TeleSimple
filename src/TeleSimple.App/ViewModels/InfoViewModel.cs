@@ -57,6 +57,7 @@ public sealed partial class InfoViewModel : ObservableObject, IDisposable
     [ObservableProperty] private bool _isSecret;
     [ObservableProperty] private bool _canSeeMembers;
     [ObservableProperty] private bool _isTelegramPrivate;
+    [ObservableProperty] private bool _canBlock;
     [ObservableProperty] private bool _isTelegramGroup;
     public bool IsWhatsApp => _session.IsWhatsApp;
     [ObservableProperty] private string _memberQuery = "";
@@ -99,6 +100,7 @@ public sealed partial class InfoViewModel : ObservableObject, IDisposable
         IsBlocked = chat.BlockList is TdApi.BlockList.BlockListMain;
         // Secret chats, blocking and invite links are Telegram features TeleSimple exposes only there.
         IsTelegramPrivate = IsPrivate && !_session.IsWhatsApp;
+        CanBlock = IsPrivate;
         IsTelegramGroup = IsGroup && !_session.IsWhatsApp;
         EncryptionNote = _session.IsWhatsApp
             ? (kind == ChatKind.SavedMessages ? null

@@ -133,7 +133,7 @@ public sealed class AppHost
         TdSession session;
         if (account.Platform == Platform.WhatsApp)
         {
-            session = new WaSession(Paths, slot) { AppSettingsSendReadReceipts = Settings.Current.WhatsAppReadReceipts };
+            session = new WaSession(Paths, slot);
         }
         else
         {

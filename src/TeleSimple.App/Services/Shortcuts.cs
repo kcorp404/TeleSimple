@@ -27,6 +27,7 @@ public static class Shortcuts
         ("quit", "Quit TeleSimple"),
         ("archive", "Open archived chats"),
         ("contacts", "Open contacts"),
+        ("lock", "Lock TeleSimple (needs a local passcode)"),
     ];
 
     private static readonly Dictionary<string, string> Defaults = new()
@@ -45,6 +46,7 @@ public static class Shortcuts
         ["quit"] = "Ctrl+Q",
         ["archive"] = "Ctrl+Shift+A",
         ["contacts"] = "Ctrl+Shift+C",
+        ["lock"] = "Ctrl+L",
     };
 
     private static readonly KeyGestureConverter Converter = new();

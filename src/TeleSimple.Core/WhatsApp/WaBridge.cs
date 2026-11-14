@@ -40,7 +40,7 @@ public sealed class WaBridge : IAsyncDisposable
 
     public bool IsRunning => _process is { HasExited: false };
 
-    public void Start(string sessionFile)
+    public void Start(string sessionFile, string? acceptLanguage = null)
     {
         var exe = FindExecutable() ?? throw new FileNotFoundException("The WhatsApp bridge (telesimple-wa.exe) is missing from the TeleSimple folder.");
         var psi = new ProcessStartInfo(exe)
@@ -56,6 +56,11 @@ public sealed class WaBridge : IAsyncDisposable
         };
         psi.ArgumentList.Add("--db");
         psi.ArgumentList.Add(sessionFile);
+        if (!string.IsNullOrWhiteSpace(acceptLanguage))
+        {
+            psi.ArgumentList.Add("--lang");
+            psi.ArgumentList.Add(acceptLanguage);
+        }
         // whatsapp-rust logs through `log`; keep it quiet and content-free.
         psi.Environment["RUST_LOG"] = "warn";
         var p = new Process { StartInfo = psi, EnableRaisingEvents = true };

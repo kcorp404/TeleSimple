@@ -181,13 +181,13 @@ public partial class ShellView : UserControl
             menu.Items.Add(folders);
         }
         menu.Items.Add(new Separator());
-        if (kind is ChatKind.Private or ChatKind.Bot && !session.IsWhatsApp)
+        if (kind is ChatKind.Private or ChatKind.Bot)
         {
             var blocked = chat.BlockList is TdLib.TdApi.BlockList.BlockListMain;
             menu.Items.Add(Item(blocked ? "Unblock user" : "Block user", Glyph.Block, () => _vm.SetBlockedAsync(item.ChatId, !blocked)));
         }
         if (kind is not ChatKind.Channel) menu.Items.Add(Item("Clear history", Glyph.Delete, () => _vm.ClearHistoryAsync(item.ChatId)));
-        var leaveText = session.IsWhatsApp ? "Delete chat" : kind switch { ChatKind.Channel => "Leave channel", ChatKind.BasicGroup or ChatKind.Supergroup => "Leave group", _ => "Delete chat" };
+        var leaveText = kind switch { ChatKind.Channel => "Leave channel", ChatKind.BasicGroup or ChatKind.Supergroup => "Leave group", _ => "Delete chat" };
         var leave = Item(leaveText, Glyph.Delete, () => _vm.DeleteChatAsync(item.ChatId));
         leave.Style = (Style)FindResource("MenuItem.Danger");
         menu.Items.Add(leave);
@@ -304,8 +304,9 @@ public partial class ShellView : UserControl
         menu.Items.Add(Item("New message", Glyph.Edit, () => _vm.NewMessageCommand.Execute(null)));
         if (_vm.IsWhatsApp)
         {
-            // Groups are created on the phone; WhatsApp has no channels or secret chats (all chats are end-to-end encrypted).
+            // WhatsApp has no channels or secret chats (every chat is end-to-end encrypted).
             menu.Items.Add(Item("Message a phone number", Glyph.Phone, () => _vm.MessageNumberCommand.Execute(null)));
+            menu.Items.Add(Item("New group", Glyph.People, () => _vm.NewGroupCommand.Execute(null)));
         }
         else
         {

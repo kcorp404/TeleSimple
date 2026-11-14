@@ -425,14 +425,14 @@ public partial class ChatView : UserControl
         if (_vm.HasScheduled) menu.Items.Add(ShellView.Item("Scheduled messages", Glyph.Clock, () => ScheduledWindow.Show(_vm)));
         menu.Items.Add(ShellView.Item("Export chat as text", Glyph.Save, () => ChatExport.ExportAsync(_vm)));
         menu.Items.Add(new Separator());
-        if (kind is ChatKind.Private or ChatKind.Bot && !session.IsWhatsApp)
+        if (kind is ChatKind.Private or ChatKind.Bot)
         {
             var blocked = chat.BlockList is TdApi.BlockList.BlockListMain;
             menu.Items.Add(ShellView.Item(blocked ? "Unblock user" : "Block user", Glyph.Block, () => shell.SetBlockedAsync(_vm.ChatId, !blocked)));
         }
         if (chat.CanBeReported) menu.Items.Add(ShellView.Item("Report", Glyph.Report, () => Reporting.ReportChatAsync(session, _vm.ChatId, [])));
         if (kind != ChatKind.Channel) menu.Items.Add(ShellView.Item("Clear history", Glyph.Delete, () => shell.ClearHistoryAsync(_vm.ChatId)));
-        var leave = ShellView.Item(session.IsWhatsApp ? "Delete chat" : kind switch { ChatKind.Channel => "Leave channel", ChatKind.BasicGroup or ChatKind.Supergroup => "Leave group", _ => "Delete chat" },
+        var leave = ShellView.Item(kind switch { ChatKind.Channel => "Leave channel", ChatKind.BasicGroup or ChatKind.Supergroup => "Leave group", _ => "Delete chat" },
             Glyph.Delete, () => shell.DeleteChatAsync(_vm.ChatId));
         leave.Style = (Style)FindResource("MenuItem.Danger");
         menu.Items.Add(leave);

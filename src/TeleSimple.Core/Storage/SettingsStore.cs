@@ -52,9 +52,16 @@ public sealed class AppSettings
 
     public int ActiveAccountSlot { get; set; }
 
-    // WhatsApp accounts
-    /// <summary>Send blue ticks when chats are read in TeleSimple (WhatsApp's own default).</summary>
-    public bool WhatsAppReadReceipts { get; set; } = true;
+    // Local passcode lock (PBKDF2-SHA256 hash + salt; the passcode itself is never stored)
+    public string? PasscodeHash { get; set; }
+    public string? PasscodeSalt { get; set; }
+    public int AutoLockMinutes { get; set; } = 60;
+
+    // Calls (device ids from the call engine; null = system default)
+    public string? CallMicrophone { get; set; }
+    public string? CallSpeaker { get; set; }
+    public string? CallCamera { get; set; }
+
 }
 
 public sealed class WindowPlacement

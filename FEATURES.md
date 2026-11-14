@@ -37,7 +37,7 @@ Legend:
 | Context menu: pin, mute (1h/8h/2d/forever), mark read/unread, archive, add to folder, block, clear history, delete/leave | 🟡 |
 | Drag-and-drop reordering of pinned chats | 🟡 |
 | Saved Messages | ✅ |
-| Contacts list, call history (read-only), archive | 🟡 |
+| Contacts list, call history, archive | 🟡 |
 | New message / group / channel / secret chat | 🟡 |
 | Global search (chats, contacts, public usernames, messages) | ✅ real account |
 
@@ -51,6 +51,10 @@ Legend:
 | Markdown composer via TDLib `parseMarkdown` (bold/italic/strike/code/spoiler/links sent and rendered) | ✅ real account |
 | Send (with markdown formatting), reply (Ctrl+↑/↓ picks the target), edit (↑ edits last) | ✅ real account |
 | Delete (for me / everyone), forward (multi-target, hide sender), select mode | 🟡 |
+| Voice messages: record (Opus/OGG, waveform), cancel, send — Telegram and WhatsApp | 🟡 |
+| Select part of a message's text (Select Text…) | 🟡 |
+| Inline bots (`@bot query` results above the composer) | 🟡 |
+| Forum topics: topic picker, topic history, posting into a topic | 🟡 |
 | Silent send, schedule, send when online, scheduled-messages list | 🟡 |
 | Drafts synced via TDLib (load + debounced save) | 🟡 |
 | Long messages split at 4096 chars preserving formatting | ✅ tests |
@@ -79,7 +83,7 @@ Legend:
 | Voice messages: waveform, playback (Media Foundation; falls back to default player) | ✅ waveform tests / 🟡 |
 | Upload image by paste with formatted caption | ✅ real account |
 | Upload via picker / drag-and-drop, albums, send as file | 🟡 |
-| Stickers (static WebP; animated show static thumbnail), saved GIFs | 🟡 |
+| Stickers: static WebP, animated TGS (Lottie via Skottie); WebM video stickers show a static frame; saved GIFs | 🟡 |
 | Downloads list, storage stats, clear cache | 🟡 |
 
 ## Groups, channels, profiles
@@ -98,11 +102,12 @@ Legend:
 | Taskbar overlay badge, flash, tray tooltip | 🟡 |
 | Settings: account profile, privacy rules, blocked users, accent/theme | ✅ real account |
 | Settings: sessions, notifications scope, data/storage, proxy, shortcuts | 🟡 |
+| Voice and video calls (incoming/outgoing, mute, camera, emoji key, rating), call device settings | 🟡 native engine loads and opens devices in tests; not yet run in a live call |
+| Local passcode lock (Ctrl+L, auto-lock on idle, private notifications while locked) | 🟡 |
 
-## WhatsApp accounts (unofficial — use at your own risk)
+## WhatsApp accounts
 
-WhatsApp support was added as a code adaptation and **has not been run against a WhatsApp account yet**;
-everything below is 🟡 until it is.
+WhatsApp support **has not been run against a WhatsApp account yet**; everything below is 🟡 until it is.
 
 | Feature | Status |
 |---|---|
@@ -111,22 +116,27 @@ everything below is 🟡 until it is.
 | Initial history sync, chat list, groups (names, members) | 🟡 |
 | Send / receive text with WhatsApp formatting, replies, edits, delete for everyone | 🟡 |
 | Photos, videos, GIFs, voice notes, audio, documents, stickers (receive); photos, videos, audio, voice, files (send) | 🟡 |
-| Reactions, read receipts (optional), typing indicators, presence | 🟡 |
+| Reactions, read receipts (follow the phone's privacy setting), typing indicators, presence | 🟡 |
+| Read state synced with the phone (receipts + app-state mark read/unread), so phone notifications clear | 🟡 |
+| Contact names from the phone's address book; LID/phone-number merge | 🟡 |
+| Profile photos (contacts, groups, your own), blocking, forwarding | 🟡 |
+| Groups: create, rename, leave, members | 🟡 |
+| Polls: vote and live results; call log; incoming-call notice | 🟡 |
+| Links as Chrome on Windows (device props, WebSocket/HTTP headers) | 🟡 |
 | Pin, mute, archive, mark unread (synced with the phone) | 🟡 |
 | Notifications with reply / mark as read | 🟡 |
 | Profile: name and About | 🟡 |
 | Unlink (log out) and local data reset | 🟡 |
-| Polls (view-only text), locations, contacts | 🟡 |
-| Create groups, calls, status/updates, channels (newsletters), communities, profile photos, blocking, forwarding | ⛔ |
+| Locations, contacts | 🟡 |
+| Calls (answer on the phone), Status/Updates, channels (newsletters), communities | ⛔ |
 
 ## Not supported in this beta
 | Feature | Why / alternative |
 |---|---|
-| ⛔ Voice/video calls, video chats | Requires tgcalls media stack. Call history is shown; calls must be placed from an official app. |
-| ⛔ Recording voice/video messages | Needs an Opus encoder; playback works. Planned. |
-| ⛔ Animated (TGS/WebM) sticker playback | Static thumbnail shown. |
-| ⛔ Stories, Premium purchases, payments, bots' web apps, inline bot queries | Out of beta scope; messages state "not supported yet". |
-| ⛔ Forum topic navigation | Topics' messages appear in the main history. |
-| ⛔ Message text selection inside a bubble | Use *Copy Text* or multi-select → Copy. |
+| ⛔ Group video chats / live streams | Private calls are supported; group calls need the conference flow. |
+| ⛔ Recording round video messages | Voice messages can be recorded; video notes play only. |
+| ⛔ WebM video sticker playback | TGS stickers animate; WebM ones show a static frame (VP9-with-alpha has no Windows decoder). |
+| ⛔ Stories, bots' web apps | Not built yet; messages state "not supported yet". |
+| ⛔ Premium purchases, payments | Deliberately not supported: TeleSimple doesn't handle payments. |
+| ⛔ Drag-selecting text directly inside a bubble | Use *Select Text…* (partial selection) or *Copy Text*. |
 | ⛔ Interface languages other than English | Region formats follow Windows. |
-| ⛔ Local passcode lock | Planned. |

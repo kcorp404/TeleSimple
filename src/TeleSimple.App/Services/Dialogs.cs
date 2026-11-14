@@ -124,6 +124,99 @@ public static class Dialogs
         d.ShowDialog();
     }
 
+    /// <summary>Forum topic picker; returns (0, "") for "All topics".</summary>
+    public static (int Id, string Title)? PickTopic(IReadOnlyList<TdLib.TdApi.ForumTopic> topics, int current)
+    {
+        var d = new DialogWindow("Topics", 420);
+        var list = new ListBox { MaxHeight = 420, BorderThickness = new Thickness(0), Background = Brushes.Transparent };
+        list.Items.Add(new ListBoxItem { Content = "All topics", Tag = (0, ""), Padding = new Thickness(10, 8, 10, 8), IsSelected = current == 0 });
+        foreach (var t in topics.Where(t => t.Info is { IsHidden: false }))
+        {
+            var name = t.Info.Name ?? "Topic";
+            var label = t.UnreadCount > 0 ? $"{name}  ·  {t.UnreadCount}" : name;
+            list.Items.Add(new ListBoxItem { Content = (t.Info.IsClosed ? "🔒 " : "") + label, Tag = (t.Info.ForumTopicId, name), Padding = new Thickness(10, 8, 10, 8), IsSelected = t.Info.ForumTopicId == current });
+        }
+        d.Body.Children.Add(list);
+        (int, string)? result = null;
+        list.MouseDoubleClick += (_, _) => { if (list.SelectedItem is ListBoxItem { Tag: (int id, string title) }) { result = (id, title); d.DialogResult = true; } };
+        d.AddButton("Cancel", "Btn.Ghost", isCancel: true, result: false);
+        var open = d.AddButton("Open", "Btn.Primary", isDefault: true);
+        open.Click += (_, _) => { if (list.SelectedItem is ListBoxItem { Tag: (int id, string title) }) { result = (id, title); d.DialogResult = true; } };
+        return d.ShowDialog() == true ? result : null;
+    }
+
+    /// <summary>Shows a message's text in a read-only, selectable box (select part of it, Ctrl+C).</summary>
+    public static void SelectText(string sender, string text)
+    {
+        var d = new DialogWindow(string.IsNullOrWhiteSpace(sender) ? "Select text" : sender, 520);
+        var box = new TextBox
+        {
+            Text = text, IsReadOnly = true, IsReadOnlyCaretVisible = true, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto, MaxHeight = 420, MinHeight = 80, Margin = new Thickness(0, 4, 0, 0),
+        };
+        box.SetResourceReference(FrameworkElement.StyleProperty, "Input");
+        box.SetResourceReference(Control.FontSizeProperty, "Font.Message");
+        Ext.SetAutoFocus(box, true);
+        box.Loaded += (_, _) => box.SelectAll();
+        d.Body.Children.Add(box);
+        d.AddButton("Copy selection", "Btn.Secondary", onClick: () =>
+        {
+            Clipboard.SetText(box.SelectionLength > 0 ? box.SelectedText : text);
+            MainViewModel.Notify("Text copied");
+        });
+        d.AddButton("Close", "Btn.Primary", isDefault: true, isCancel: true, result: true);
+        d.ShowDialog();
+    }
+
+    /// <summary>Asks for a passcode (masked).</summary>
+    public static string? Passcode(string title, string label)
+    {
+        var d = new DialogWindow(title);
+        d.AddText(label, secondary: true);
+        var box = new PasswordBox { Margin = new Thickness(0, 8, 0, 4) };
+        box.SetResourceReference(FrameworkElement.StyleProperty, "Input.Password");
+        Ext.SetAutoFocus(box, true);
+        d.Body.Children.Add(box);
+        d.AddButton("Cancel", "Btn.Ghost", isCancel: true, result: false);
+        d.AddButton("OK", "Btn.Primary", isDefault: true, result: true);
+        return d.ShowDialog() == true ? box.Password : null;
+    }
+
+    /// <summary>New passcode with confirmation (and the current one when changing).</summary>
+    public static string? NewPasscode(bool changing)
+    {
+        var d = new DialogWindow(changing ? "Change passcode" : "Set a local passcode");
+        d.AddText("The passcode locks TeleSimple on this PC. It isn't sent anywhere and can't be recovered; if you forget it, reinstalling resets the app (your accounts stay on your phone/cloud).", secondary: true);
+        PasswordBox Box(string placeholder)
+        {
+            var b = new PasswordBox { Margin = new Thickness(0, 8, 0, 0) };
+            b.SetResourceReference(FrameworkElement.StyleProperty, "Input.Password");
+            System.Windows.Automation.AutomationProperties.SetName(b, placeholder);
+            d.Body.Children.Add(b);
+            return b;
+        }
+        var current = changing ? Box("Current passcode") : null;
+        var first = Box("New passcode");
+        var second = Box("Repeat new passcode");
+        Ext.SetAutoFocus(current ?? first, true);
+        var error = d.AddText("", secondary: true);
+        error.Visibility = Visibility.Collapsed;
+        string? result = null;
+        d.AddButton("Cancel", "Btn.Ghost", isCancel: true, result: false);
+        var ok = d.AddButton("Save", "Btn.Primary", isDefault: true);
+        ok.Click += (_, _) =>
+        {
+            string? problem = null;
+            if (current != null && !Services.AppLock.Verify(current.Password)) problem = "The current passcode is wrong.";
+            else if (first.Password.Length < 4) problem = "Use at least 4 characters.";
+            else if (first.Password != second.Password) problem = "The passcodes don't match.";
+            if (problem != null) { error.Text = problem; error.Visibility = Visibility.Visible; return; }
+            result = first.Password;
+            d.DialogResult = true;
+        };
+        return d.ShowDialog() == true ? result : null;
+    }
+
     public static string? Prompt(string title, string label, string initial)
     {
         var d = new DialogWindow(title);

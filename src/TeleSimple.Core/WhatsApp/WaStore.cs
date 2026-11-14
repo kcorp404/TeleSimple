@@ -42,6 +42,17 @@ public sealed class WaMessage
     public string? LocalPath { get; set; }
     public WaSendStatus Status { get; set; }
     public string? Error { get; set; }
+    // Polls
+    public List<string>? PollOptions { get; set; }
+    public bool PollMulti { get; set; }
+    public string? PollSecret { get; set; }       // base64 message secret (needed to vote / decrypt votes)
+    public Dictionary<string, string[]>? PollVotes { get; set; }   // voter JID → [payload, iv] (base64)
+    public Dictionary<string, List<string>>? PollResults { get; set; } // option → voter JIDs
+    public List<string>? MyVote { get; set; }
+    // Calls (WhatsApp call log entries)
+    public string? CallId { get; set; }
+    public bool CallVideo { get; set; }
+    public string? CallResult { get; set; }       // "missed" | "declined" | "ended" | "elsewhere"
 
     [JsonIgnore] public bool HasMedia => Kind is "image" or "video" or "gif" or "audio" or "voice" or "document" or "sticker";
 }
@@ -65,6 +76,15 @@ public sealed class WaChat
     public WaMessage? Last { get; set; }
 
     [JsonIgnore] public bool IsGroup => Jid.EndsWith("@g.us", StringComparison.Ordinal);
+}
+
+/// <summary>Cached profile photo state for a JID (WhatsApp Web caches these the same way).</summary>
+public sealed class WaAvatar
+{
+    public string? Id { get; set; }
+    public string? Path { get; set; }
+    public long CheckedAt { get; set; }      // unix seconds
+    public bool None { get; set; }           // no photo, or hidden by their privacy settings
 }
 
 public sealed class WaProfile
@@ -98,6 +118,13 @@ public sealed class WaStore
 
     public WaProfile Profile { get; private set; } = new();
 
+    /// <summary>Names from the phone's address book (app-state contact sync): the names the user saved.</summary>
+    private readonly Dictionary<string, string> _contactNames = new(StringComparer.Ordinal);
+    /// <summary>LID → phone-number JID, so one person is one chat however WhatsApp addresses them.</summary>
+    private readonly Dictionary<string, string> _aliases = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, WaAvatar> _avatars = new(StringComparer.Ordinal);
+    private bool _contactsDirty, _avatarsDirty;
+
     private sealed class ChatMessages
     {
         public readonly SortedList<long, WaMessage> ById = new();
@@ -111,6 +138,7 @@ public sealed class WaStore
         Directory.CreateDirectory(_dir);
         Directory.CreateDirectory(MessagesDirectory);
         Directory.CreateDirectory(FilesDirectory);
+        Directory.CreateDirectory(AvatarsDirectory);
         Load();
     }
 
@@ -119,6 +147,15 @@ public sealed class WaStore
     private string ChatsFile => Path.Combine(_dir, "chats.json");
     private string NamesFile => Path.Combine(_dir, "names.json");
     private string ProfileFile => Path.Combine(_dir, "me.json");
+    private string ContactsFile => Path.Combine(_dir, "contacts.json");
+    private string AvatarsFile => Path.Combine(_dir, "avatars.json");
+    public string AvatarsDirectory => Path.Combine(_dir, "avatars");
+
+    private sealed class ContactsDoc
+    {
+        public Dictionary<string, string> Names { get; set; } = new();
+        public Dictionary<string, string> Aliases { get; set; } = new();
+    }
 
     public object Gate => _gate;
 
@@ -134,6 +171,14 @@ public sealed class WaStore
                     _names[k] = v;
             if (File.Exists(ProfileFile))
                 Profile = JsonSerializer.Deserialize<WaProfile>(File.ReadAllText(ProfileFile), Json) ?? new WaProfile();
+            if (File.Exists(ContactsFile) && JsonSerializer.Deserialize<ContactsDoc>(File.ReadAllText(ContactsFile), Json) is { } doc)
+            {
+                foreach (var (k, v) in doc.Names) _contactNames[k] = v;
+                foreach (var (k, v) in doc.Aliases) _aliases[k] = v;
+            }
+            if (File.Exists(AvatarsFile))
+                foreach (var (k, v) in JsonSerializer.Deserialize<Dictionary<string, WaAvatar>>(File.ReadAllText(AvatarsFile), Json) ?? [])
+                    _avatars[k] = v;
         }
         catch (Exception ex) when (ex is IOException or JsonException)
         {
@@ -186,6 +231,57 @@ public sealed class WaStore
     }
 
     public IReadOnlyDictionary<string, string> Names { get { lock (_gate) return new Dictionary<string, string>(_names); } }
+
+    public string? GetContactName(string jid) { lock (_gate) return _contactNames.GetValueOrDefault(jid); }
+
+    public bool SetContactName(string jid, string? name)
+    {
+        lock (_gate)
+        {
+            if (string.IsNullOrWhiteSpace(name))
+            {
+                if (!_contactNames.Remove(jid)) return false;
+            }
+            else
+            {
+                if (_contactNames.TryGetValue(jid, out var old) && old == name) return false;
+                _contactNames[jid] = name.Trim();
+            }
+            _contactsDirty = true;
+            ScheduleSave();
+            return true;
+        }
+    }
+
+    public IReadOnlyCollection<string> ContactJids { get { lock (_gate) return _contactNames.Keys.ToList(); } }
+
+    /// <summary>Phone-number JID for a LID, when WhatsApp has told us the mapping.</summary>
+    public string? GetAlias(string lid) { lock (_gate) return _aliases.GetValueOrDefault(lid); }
+
+    public bool SetAlias(string lid, string pn)
+    {
+        if (lid.Length == 0 || pn.Length == 0 || lid == pn) return false;
+        lock (_gate)
+        {
+            if (_aliases.TryGetValue(lid, out var old) && old == pn) return false;
+            _aliases[lid] = pn;
+            _contactsDirty = true;
+            ScheduleSave();
+            return true;
+        }
+    }
+
+    public WaAvatar? GetAvatar(string jid) { lock (_gate) return _avatars.GetValueOrDefault(jid); }
+
+    public void SetAvatar(string jid, WaAvatar avatar)
+    {
+        lock (_gate)
+        {
+            _avatars[jid] = avatar;
+            _avatarsDirty = true;
+            ScheduleSave();
+        }
+    }
 
     public void SaveProfile(WaProfile profile)
     {
@@ -387,16 +483,20 @@ public sealed class WaStore
 
     public void Flush()
     {
-        string? chats = null, names = null;
+        string? chats = null, names = null, contacts = null, avatars = null;
         lock (_gate)
         {
             if (_chatsDirty) { chats = JsonSerializer.Serialize(_chats.Values.ToList(), Json); _chatsDirty = false; }
             if (_namesDirty) { names = JsonSerializer.Serialize(_names, Json); _namesDirty = false; }
+            if (_contactsDirty) { contacts = JsonSerializer.Serialize(new ContactsDoc { Names = new(_contactNames), Aliases = new(_aliases) }, Json); _contactsDirty = false; }
+            if (_avatarsDirty) { avatars = JsonSerializer.Serialize(_avatars, Json); _avatarsDirty = false; }
         }
         try
         {
             if (chats != null) WriteAtomic(ChatsFile, chats);
             if (names != null) WriteAtomic(NamesFile, names);
+            if (contacts != null) WriteAtomic(ContactsFile, contacts);
+            if (avatars != null) WriteAtomic(AvatarsFile, avatars);
         }
         catch (IOException ex)
         {

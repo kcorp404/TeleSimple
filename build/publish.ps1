@@ -41,6 +41,9 @@ if (Get-Command cargo -ErrorAction SilentlyContinue) {
     Write-Warning "cargo not found and no prebuilt bridge: the release will not support WhatsApp accounts."
 }
 
+# 1c. Call media engine (NTgCalls, pinned and hash-verified).
+& (Join-Path $root "native\ntgcalls\fetch.ps1")
+
 # 2. Tests
 if (-not $SkipTests) {
     dotnet test (Join-Path $root "tests\TeleSimple.Tests") -c Release --nologo
@@ -57,6 +60,7 @@ foreach ($f in "TeleSimple.exe", "tdjson.dll", "libcrypto-3-x64.dll", "libssl-3-
     if (-not (Test-Path (Join-Path $out $f))) { throw "Missing $f in publish output" }
 }
 if ((Test-Path $bridgeExe) -and -not (Test-Path (Join-Path $out "telesimple-wa.exe"))) { throw "Missing telesimple-wa.exe in publish output" }
+if (-not (Test-Path (Join-Path $out "ntgcalls.dll"))) { throw "Missing ntgcalls.dll in publish output" }
 $size = (Get-ChildItem $out -Recurse | Measure-Object Length -Sum).Sum / 1MB
 Write-Host ("Published to {0} ({1:N0} MB)" -f $out, $size)
 

@@ -97,7 +97,7 @@ public sealed partial class AuthViewModel : ObservableObject
         : "On your phone, open Telegram → Settings → Devices → Link Desktop Device, then point the camera at this code.";
     public string UsePhoneText => IsWhatsApp ? "Link with phone number instead" : "Log in with phone number instead";
     public string Disclaimer => IsWhatsApp
-        ? PlatformChoiceViewModel.WhatsAppRiskNote + " TeleSimple uses the open-source whatsapp-rust library and isn't affiliated with WhatsApp or Meta."
+        ? "TeleSimple links to WhatsApp as a companion device, like WhatsApp Web. It isn't affiliated with WhatsApp or Meta."
         : "TeleSimple is an unofficial client built on Telegram's open TDLib library. It is not developed or endorsed by Telegram.";
 
     public AuthViewModel(TdSession session)

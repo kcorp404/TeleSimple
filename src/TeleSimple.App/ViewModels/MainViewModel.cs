@@ -51,10 +51,20 @@ public sealed partial class MainViewModel : ObservableObject
     [ObservableProperty] private string _connectionText = "";
     [ObservableProperty] private bool _isConnectionWarning;
     [ObservableProperty] private string _platformChip = "Unofficial · Beta";
+    [ObservableProperty] private bool _isLocked = AppLock.IsLocked;
+    [ObservableProperty] private string _unlockPasscode = "";
+    [ObservableProperty] private string? _unlockError;
+
+    [RelayCommand]
+    private void Unlock()
+    {
+        if (AppLock.TryUnlock(UnlockPasscode)) { UnlockPasscode = ""; UnlockError = null; }
+        else { UnlockPasscode = ""; UnlockError = "Wrong passcode."; }
+    }
     [ObservableProperty] private string _platformChipTip = TelegramChipTip;
 
     private const string TelegramChipTip = "TeleSimple is an unofficial client built on Telegram's open TDLib. It is not made or endorsed by Telegram.";
-    private const string WhatsAppChipTip = "This account uses WhatsApp through the open-source whatsapp-rust library. WhatsApp doesn't support third-party clients and its Terms of Service don't allow them, so use it at your own risk.";
+    private const string WhatsAppChipTip = "WhatsApp account, linked to your phone as a companion device.";
     public ObservableCollection<ToastItem> Toasts { get; } = [];
 
     private AuthViewModel? _auth;
@@ -67,6 +77,7 @@ public sealed partial class MainViewModel : ObservableObject
         var host = AppHost.Current;
         host.SessionChanged += OnSessionChanged;
         host.AuthChanged += OnAuthChanged;
+        AppLock.LockChanged += locked => host.Post(() => IsLocked = locked);
     }
 
     public ShellViewModel? Shell => _shell;
@@ -124,13 +135,17 @@ public sealed partial class MainViewModel : ObservableObject
     private void UpdateChip(TdSession? session)
     {
         var wa = session?.IsWhatsApp == true;
-        PlatformChip = wa ? "WhatsApp · Use at your own risk" : "Unofficial · Beta";
+        PlatformChip = wa ? "WhatsApp" : "Unofficial · Beta";
         PlatformChipTip = wa ? WhatsAppChipTip : TelegramChipTip;
     }
 
     private void OnSessionChanged(TdSession? session)
     {
-        if (_session != null) _session.Cache.ConnectionStateChanged -= OnConnectionState;
+        if (_session != null)
+        {
+            _session.Cache.ConnectionStateChanged -= OnConnectionState;
+            _session.Cache.ServiceNotification -= OnServiceNotification;
+        }
         _shell?.Dispose();
         _shell = null;
         _auth = null;
@@ -139,8 +154,17 @@ public sealed partial class MainViewModel : ObservableObject
         if (session != null)
         {
             session.Cache.ConnectionStateChanged += OnConnectionState;
+            session.Cache.ServiceNotification += OnServiceNotification;
             Content = new LoadingViewModel();
         }
+    }
+
+    /// <summary>TDLib asks clients to show service notifications to the user; WhatsApp notices use the same path.</summary>
+    private void OnServiceNotification(TdApi.Update.UpdateServiceNotification u)
+    {
+        var text = (u.Content as TdApi.MessageContent.MessageText)?.Text?.Text;
+        if (string.IsNullOrWhiteSpace(text)) return;
+        Notify(text.Length > 300 ? text[..300] + "…" : text, isError: u.Type?.StartsWith("AUTH_KEY_DROP", StringComparison.Ordinal) == true);
     }
 
     private void OnConnectionState(TdApi.ConnectionState state) => AppHost.Current.Post(() =>

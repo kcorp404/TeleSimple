@@ -49,6 +49,8 @@
                 <Border.Background><ImageBrush ImageSource="{Binding Image}" Stretch="UniformToFill" /></Border.Background>
             </Border>
             <MediaElement x:Name="Player" LoadedBehavior="Manual" UnloadedBehavior="Close" IsMuted="True" Stretch="UniformToFill" Visibility="Collapsed" />
+            <ui:LottieView Path="{Binding LottiePath}" Width="{Binding DisplayWidth}" Height="{Binding DisplayHeight}"
+                           Visibility="{Binding LottiePath, Converter={StaticResource Vis}}" />
             <!-- spoiler -->
             <Border CornerRadius="10" Background="#B3101113" Visibility="{Binding NeedsSpoilerCover, Converter={StaticResource Vis}}">
                 <TextBlock Text="Spoiler — click to reveal" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center" FontWeight="SemiBold" />

@@ -101,7 +101,9 @@ public partial class TdSession
         var chat = Cache.GetChat(chatId) ?? throw new InvalidOperationException("Unknown chat");
         if (IsWhatsApp)
         {
-            // Linked devices can't leave groups for the phone; the chat is removed from this PC only.
+            // WhatsApp: leave the group first (as the phone does), then delete the chat everywhere.
+            if (chat.Type is TdApi.ChatType.ChatTypeBasicGroup && Cache.GetBasicGroup(((TdApi.ChatType.ChatTypeBasicGroup)chat.Type).BasicGroupId)?.Status is not TdApi.ChatMemberStatus.ChatMemberStatusLeft)
+                await SendAsync(new TdApi.LeaveChat { ChatId = chatId }).ConfigureAwait(false);
             await SendAsync(new TdApi.DeleteChatHistory { ChatId = chatId, RemoveFromChatList = true, Revoke = false }).ConfigureAwait(false);
             return;
         }

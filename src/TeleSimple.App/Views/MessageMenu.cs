@@ -72,6 +72,7 @@ public static class MessageMenu
         var text = m.PlainText();
         if (!protectedContent && m.Text?.Text is { Length: > 0 })
             menu.Items.Add(ShellView.Item("Copy Text", Glyph.Copy, () => { Clipboard.SetText(m.Text!.Text); MainViewModel.Notify("Text copied"); }));
+            menu.Items.Add(ShellView.Item("Select Text…", Glyph.Select, () => Dialogs.SelectText(m.SenderName, m.Text!.Text)));
         if (props.CanGetLink)
             menu.Items.Add(ShellView.Item("Copy Message Link", Glyph.Link, async () =>
             {

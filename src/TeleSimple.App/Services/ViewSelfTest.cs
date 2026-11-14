@@ -19,6 +19,8 @@ public static class ViewSelfTest
             () => new Views.SetupView(), () => new Views.AuthView(), () => new Views.ShellView(),
             () => new Views.ChatView(), () => new Views.InfoView(), () => new Views.SettingsView(),
             () => new Views.EmojiPanel(),
+            () => new Views.PlatformChoiceView { DataContext = new ViewModels.PlatformChoiceViewModel(isAdditional: true) },
+            () => new Controls.LottieView(),
         };
         foreach (var dark in new[] { false, true })
         {
@@ -57,6 +59,20 @@ public static class ViewSelfTest
                 failures++;
                 Log.Error("selftest", "message templates failed", ex);
             }
+        }
+        try
+        {
+            // Call window template (no call is placed).
+            var w = new Views.CallWindow { Left = -20000, Top = -20000, ShowInTaskbar = false };
+            w.Show();
+            w.UpdateLayout();
+            w.Close();
+            Log.Info("selftest", "CallWindow: ok");
+        }
+        catch (Exception ex)
+        {
+            failures++;
+            Log.Error("selftest", "CallWindow failed", ex);
         }
         try
         {

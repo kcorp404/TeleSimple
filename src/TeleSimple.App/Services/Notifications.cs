@@ -110,6 +110,19 @@ public static class Notifications
         var session = _session;
         var settings = AppHost.Current.Settings.Current;
         if (session == null || !settings.NotificationsEnabled) return;
+        if (AppLock.IsLocked)
+        {
+            // Locked: no names, no text, no reply box.
+            try
+            {
+                new ToastContentBuilder().AddArgument("action", "open").AddArgument("chatId", n.Type is TdApi.NotificationType.NotificationTypeNewMessage lm ? lm.Message.ChatId : 0)
+                    .AddText("TeleSimple").AddText("New message")
+                    .AddAudio(new ToastAudio { Silent = n.IsSilent || !settings.NotificationSound })
+                    .Show(t => { t.Tag = n.Id.ToString(); t.Group = group.NotificationGroupId.ToString(); });
+            }
+            catch (Exception ex) { Log.Warn("notify", "Could not show toast", ex); }
+            return;
+        }
         if (n.Type is not TdApi.NotificationType.NotificationTypeNewMessage nm) return;
         var message = nm.Message;
         if (App.IsWindowActive && _shell?.ActiveChat?.ChatId == message.ChatId) return;

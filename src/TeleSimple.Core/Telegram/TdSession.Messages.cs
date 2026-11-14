@@ -25,9 +25,30 @@ public partial class TdSession
     public static readonly string[] VideoExtensions = [".mp4", ".mov", ".m4v", ".webm", ".mkv", ".avi"];
     public static readonly string[] AudioExtensions = [".mp3", ".m4a", ".flac", ".wav", ".ogg", ".opus", ".aac"];
 
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<long, int> _openTopics = new();
+
+    /// <summary>Selects the forum topic a chat view shows and sends into (0 = whole chat).</summary>
+    public void SetOpenTopic(long chatId, int forumTopicId)
+    {
+        if (forumTopicId == 0) _openTopics.TryRemove(chatId, out _); else _openTopics[chatId] = forumTopicId;
+    }
+
+    public int OpenTopicOf(long chatId) => _openTopics.TryGetValue(chatId, out var t) ? t : 0;
+
+    private TdApi.MessageTopic? TopicOf(long chatId) =>
+        _openTopics.TryGetValue(chatId, out var t) ? new TdApi.MessageTopic.MessageTopicForum { ForumTopicId = t } : null;
+
     /// <summary>One page of history. TDLib may return fewer messages than requested; callers page until empty.</summary>
     public async Task<IReadOnlyList<TdApi.Message>> GetHistoryAsync(long chatId, long fromMessageId, int offset, int limit, bool onlyLocal = false)
     {
+        if (_openTopics.TryGetValue(chatId, out var topic))
+        {
+            var th = await SendAsync(new TdApi.GetForumTopicHistory
+            {
+                ChatId = chatId, ForumTopicId = topic, FromMessageId = fromMessageId, Offset = offset, Limit = limit,
+            }).ConfigureAwait(false);
+            return th.Messages_ ?? [];
+        }
         var result = await SendAsync(new TdApi.GetChatHistory
         {
             ChatId = chatId, FromMessageId = fromMessageId, Offset = offset, Limit = limit, OnlyLocal = onlyLocal,
@@ -91,7 +112,7 @@ public partial class TdSession
     public Task<TdApi.Message> SendTextAsync(long chatId, TdApi.FormattedText text, long replyToMessageId = 0, SendOptions? options = null, bool disableLinkPreview = false) =>
         SendAsync(new TdApi.SendMessage
         {
-            ChatId = chatId,
+            ChatId = chatId, TopicId = TopicOf(chatId),
             ReplyTo = ReplyTo(replyToMessageId),
             Options = (options ?? new SendOptions()).ToTd(),
             InputMessageContent = new TdApi.InputMessageContent.InputMessageText
@@ -165,7 +186,7 @@ public partial class TdSession
             {
                 await SendAsync(new TdApi.SendMessage
                 {
-                    ChatId = chatId,
+                    ChatId = chatId, TopicId = TopicOf(chatId),
                     ReplyTo = i == 0 ? ReplyTo(replyToMessageId) : null,
                     Options = opts,
                     InputMessageContent = BuildContent(files[i], i == 0 ? caption : null),
@@ -194,7 +215,7 @@ public partial class TdSession
             {
                 await SendAsync(new TdApi.SendMessage
                 {
-                    ChatId = chatId, ReplyTo = first ? ReplyTo(replyToMessageId) : null, Options = opts,
+                    ChatId = chatId, TopicId = TopicOf(chatId), ReplyTo = first ? ReplyTo(replyToMessageId) : null, Options = opts,
                     InputMessageContent = BuildContent(batch[0], first ? caption : null),
                 }).ConfigureAwait(false);
             }
@@ -202,7 +223,7 @@ public partial class TdSession
             {
                 await SendAsync(new TdApi.SendMessageAlbum
                 {
-                    ChatId = chatId,
+                    ChatId = chatId, TopicId = TopicOf(chatId),
                     ReplyTo = first ? ReplyTo(replyToMessageId) : null,
                     Options = opts,
                     InputMessageContents = batch.Select((f, i) => BuildContent(f, first && i == 0 ? caption : null)).ToArray(),
@@ -215,7 +236,7 @@ public partial class TdSession
     public Task<TdApi.Message> SendStickerAsync(long chatId, TdApi.Sticker sticker, long replyToMessageId = 0) =>
         SendAsync(new TdApi.SendMessage
         {
-            ChatId = chatId, ReplyTo = ReplyTo(replyToMessageId), Options = new TdApi.MessageSendOptions(),
+            ChatId = chatId, TopicId = TopicOf(chatId), ReplyTo = ReplyTo(replyToMessageId), Options = new TdApi.MessageSendOptions(),
             InputMessageContent = new TdApi.InputMessageContent.InputMessageSticker
             {
                 Sticker = new TdApi.InputSticker { Sticker = new TdApi.InputFile.InputFileId { Id = sticker.Sticker_.Id }, Width = sticker.Width, Height = sticker.Height },
@@ -226,7 +247,7 @@ public partial class TdSession
     public Task<TdApi.Message> SendAnimationAsync(long chatId, TdApi.Animation animation, long replyToMessageId = 0) =>
         SendAsync(new TdApi.SendMessage
         {
-            ChatId = chatId, ReplyTo = ReplyTo(replyToMessageId), Options = new TdApi.MessageSendOptions(),
+            ChatId = chatId, TopicId = TopicOf(chatId), ReplyTo = ReplyTo(replyToMessageId), Options = new TdApi.MessageSendOptions(),
             InputMessageContent = new TdApi.InputMessageContent.InputMessageAnimation
             {
                 Animation = new TdApi.InputAnimation

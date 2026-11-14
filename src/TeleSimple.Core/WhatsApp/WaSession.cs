@@ -93,6 +93,21 @@ public sealed partial class WaSession : TdSession
 
     private long MyUserId => _myJid.Length > 0 ? IdOf(_myJid) : 0;
 
+    /// <summary>Normalised JID, with LIDs mapped to the person's phone-number JID once WhatsApp has told us.</summary>
+    private string J(string? raw)
+    {
+        var j = NormalizeJid(raw);
+        return j.EndsWith("@lid", StringComparison.Ordinal) && _store.GetAlias(j) is { } pn ? pn : j;
+    }
+
+    /// <summary>Accept-Language as Chrome would send it for the Windows display language.</summary>
+    private static string AcceptLanguage()
+    {
+        var c = System.Globalization.CultureInfo.CurrentUICulture;
+        var lang = c.TwoLetterISOLanguageName;
+        return string.IsNullOrEmpty(c.Name) || c.Name == lang ? $"{lang};q=0.9" : $"{c.Name},{lang};q=0.9" + (lang == "en" ? "" : ",en;q=0.8");
+    }
+
     /// <summary>Strips device suffixes so "123:4@s.whatsapp.net" and "123@s.whatsapp.net" match.</summary>
     public static string NormalizeJid(string? jid)
     {
@@ -131,7 +146,7 @@ public sealed partial class WaSession : TdSession
 
         try
         {
-            _bridge.Start(Paths.WhatsAppSessionFile(Slot));
+            _bridge.Start(Paths.WhatsAppSessionFile(Slot), AcceptLanguage());
         }
         catch (Exception ex) when (ex is FileNotFoundException or InvalidOperationException or System.ComponentModel.Win32Exception)
         {
@@ -262,7 +277,7 @@ public sealed partial class WaSession : TdSession
                 if (e.TryGetProperty("names", out var names) && names.ValueKind == JsonValueKind.Array)
                     foreach (var n in names.EnumerateArray())
                     {
-                        var jid = NormalizeJid(Str(n, "jid"));
+                        var jid = J(Str(n, "jid"));
                         if (jid.Length > 0 && _store.SetName(jid, Str(n, "name"))) RefreshUser(jid);
                     }
                 break;
@@ -284,7 +299,7 @@ public sealed partial class WaSession : TdSession
                 break;
             case "chat_read":
             {
-                var jid = NormalizeJid(Str(e, "jid"));
+                var jid = J(Str(e, "jid"));
                 if (e.TryGetProperty("read", out var r) && r.ValueKind == JsonValueKind.False)
                     MutateChat(jid, c => c.MarkedUnread = true, unread: true);
                 else
@@ -292,13 +307,44 @@ public sealed partial class WaSession : TdSession
                 break;
             }
             case "chat_deleted":
-                RemoveChatLocally(NormalizeJid(Str(e, "jid")));
+                RemoveChatLocally(J(Str(e, "jid")));
                 break;
             case "chat_cleared":
-                ClearChatLocally(NormalizeJid(Str(e, "jid")));
+                ClearChatLocally(J(Str(e, "jid")));
+                break;
+            case "contact":
+            {
+                // Saved address-book name from the phone. Record it under both addressings.
+                var jid = J(Str(e, "jid"));
+                var name = Str(e, "full_name") is { Length: > 0 } full ? full : Str(e, "first_name");
+                var lid = NormalizeJid(Str(e, "lid"));
+                var pn = NormalizeJid(Str(e, "pn"));
+                if (lid.Length > 0 && pn.Length > 0) _store.SetAlias(lid, pn);
+                foreach (var target in new[] { jid, pn, lid }.Where(x => x.Length > 0).Distinct())
+                    if (_store.SetContactName(target, name)) RefreshUser(target);
+                break;
+            }
+            case "number_changed":
+            {
+                var oldJid = J(Str(e, "old"));
+                var newJid = J(Str(e, "new"));
+                if (_store.GetContactName(oldJid) is { } n && _store.SetContactName(newJid, n)) RefreshUser(newJid);
+                break;
+            }
+            case "lid_map":
+                if (e.TryGetProperty("maps", out var maps) && maps.ValueKind == JsonValueKind.Array)
+                    foreach (var m in maps.EnumerateArray())
+                        _store.SetAlias(NormalizeJid(Str(m, "lid")), NormalizeJid(Str(m, "pn")));
+                break;
+            case "call_log":
+                if (e.TryGetProperty("calls", out var calls) && calls.ValueKind == JsonValueKind.Array)
+                    foreach (var c in calls.EnumerateArray()) OnCallLog(c);
+                break;
+            case "call":
+                OnCall(e);
                 break;
             case "group_changed":
-                _ = RefreshGroupAsync(NormalizeJid(Str(e, "jid")));
+                _ = RefreshGroupAsync(J(Str(e, "jid")));
                 break;
         }
     }
@@ -313,7 +359,7 @@ public sealed partial class WaSession : TdSession
 
     private void OnConnected(string me, string name)
     {
-        me = NormalizeJid(me);
+        me = J(me);
         var firstLink = _myJid.Length == 0;
         if (me.Length > 0)
         {
@@ -330,6 +376,7 @@ public sealed partial class WaSession : TdSession
         {
             _everConnected = true;
             _ = RefreshAllGroupsAsync();
+            _ = RefreshBlocklistAsync();
         }
     }
 
@@ -365,6 +412,8 @@ public sealed partial class WaSession : TdSession
     private string DisplayNameOf(string jid)
     {
         if (jid == _myJid) return _store.Profile.Name.Length > 0 ? _store.Profile.Name : "You";
+        // Phone address-book names first, exactly as the phone shows them.
+        if (_store.GetContactName(jid) is { Length: > 0 } saved) return saved;
         if (!IsGroupJid(jid) && _store.GetChat(jid) is { Name.Length: > 0 } c) return c.Name;
         if (_store.GetName(jid) is { Length: > 0 } n) return n;
         return PhoneOf(jid) is { } phone ? "+" + phone : "WhatsApp user";
@@ -381,8 +430,9 @@ public sealed partial class WaSession : TdSession
     {
         var id = UserIdFor(jid);
         var name = DisplayNameOf(jid);
-        var known = _store.GetChat(jid) is { Name.Length: > 0 } || _store.GetName(jid) != null;
+        var known = _store.GetContactName(jid) != null;
         var status = _users.TryGetValue(id, out var old) ? old.Status : new TdApi.UserStatus.UserStatusEmpty();
+        var photo = AvatarFileOf(jid);
         return new TdApi.User
         {
             Id = id,
@@ -394,6 +444,7 @@ public sealed partial class WaSession : TdSession
             IsContact = known,
             IsMutualContact = known,
             HaveAccess = true,
+            ProfilePhoto = photo == null ? null : new TdApi.ProfilePhoto { Id = IdOf(_store.GetAvatar(jid)?.Id ?? jid), Small = photo, Big = photo, HasAnimation = false, IsPersonal = false },
             Type = new TdApi.UserType.UserTypeRegular(),
             LanguageCode = "",
         };
@@ -411,12 +462,15 @@ public sealed partial class WaSession : TdSession
     private void RefreshUser(string jid)
     {
         var user = BuildUser(jid);
-        if (_users.TryGetValue(user.Id, out var old) && old.FirstName == user.FirstName && old.IsContact == user.IsContact) return;
+        if (_users.TryGetValue(user.Id, out var old) && old.FirstName == user.FirstName && old.IsContact == user.IsContact
+            && (old.ProfilePhoto == null) == (user.ProfilePhoto == null)) return;
         _users[user.Id] = user;
         Publish(new TdApi.Update.UpdateUser { User = user });
         // A private chat's title follows the contact's name.
         if (!IsGroupJid(jid) && _store.GetChat(jid) != null && old != null && old.FirstName != user.FirstName)
             Publish(new TdApi.Update.UpdateChatTitle { ChatId = ChatIdFor(jid), Title = TitleOf(jid) });
+        if (_store.GetChat(jid) != null && old != null && (old.ProfilePhoto == null) != (user.ProfilePhoto == null))
+            Publish(new TdApi.Update.UpdateChatPhoto { ChatId = ChatIdFor(jid), Photo = ChatPhotoOf(jid) });
     }
 
     private void PublishSelf()
@@ -430,7 +484,7 @@ public sealed partial class WaSession : TdSession
 
     private void OnPresence(JsonElement e)
     {
-        var jid = NormalizeJid(Str(e, "jid"));
+        var jid = J(Str(e, "jid"));
         if (jid.Length == 0) return;
         var id = EnsureUser(jid);
         TdApi.UserStatus status = Str(e, "status") == "available"
@@ -444,8 +498,8 @@ public sealed partial class WaSession : TdSession
 
     private void OnTyping(JsonElement e)
     {
-        var chatJid = NormalizeJid(Str(e, "chat"));
-        var sender = NormalizeJid(Str(e, "sender"));
+        var chatJid = J(Str(e, "chat"));
+        var sender = J(Str(e, "sender"));
         if (chatJid.Length == 0 || _store.GetChat(chatJid) == null) return;
         if (sender.Length == 0) sender = chatJid;
         if (sender == _myJid) return;
@@ -495,16 +549,16 @@ public sealed partial class WaSession : TdSession
 
     private void ApplyGroup(JsonElement g)
     {
-        var jid = NormalizeJid(Str(g, "jid"));
+        var jid = J(Str(g, "jid"));
         if (jid.Length == 0) return;
         var participants = new List<(string, bool)>();
         if (g.TryGetProperty("participants", out var ps) && ps.ValueKind == JsonValueKind.Array)
             foreach (var p in ps.EnumerateArray())
             {
-                var pj = NormalizeJid(Str(p, "jid"));
+                var pj = J(Str(p, "jid"));
                 if (pj.Length == 0) continue;
                 participants.Add((pj, Bool(p, "admin")));
-                var pn = NormalizeJid(Str(p, "pn"));
+                var pn = J(Str(p, "pn"));
                 // LID participants: remember the phone-number name under the LID too.
                 if (pn.Length > 0 && pn != pj && _store.GetName(pj) == null && _store.GetName(pn) is { } pnName) _store.SetName(pj, pnName);
             }

@@ -75,6 +75,7 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
 {
     private readonly TdSession _session;
     private readonly FileHub _files;
+    private readonly CallManager? _calls;
     private readonly DispatcherTimer _searchTimer;
     private readonly DispatcherTimer _countsTimer;
     private CancellationTokenSource? _searchCts;
@@ -122,8 +123,7 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
         ChatList.CountsChanged += ScheduleCounts;
         IsInfoOpen = AppHost.Current.Settings.Current.InfoPanelOpen;
 
-        // WhatsApp has no channels in the chat list (newsletters live in Updates) and no call log
-        // for linked devices, so those entries only exist for Telegram accounts.
+        // WhatsApp has no channels in the chat list (newsletters live in Updates).
         var wa = session.IsWhatsApp;
         RailTop.Add(new RailItem { Key = "all", Label = "All chats", Glyph = Glyph.Chat, Filter = ChatFilter.All });
         RailTop.Add(new RailItem { Key = "personal", Label = "Personal", Glyph = Glyph.Contact, Filter = ChatFilter.Personal });
@@ -133,7 +133,7 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
         RailBottom.Add(new RailItem { Key = "saved", Label = wa ? "Message yourself" : "Saved", Glyph = "", PathData = Glyph.BookmarkPath, IsAction = true });
         RailBottom.Add(new RailItem { Key = "archive", Label = "Archive", Glyph = Glyph.Archive, ListKey = ChatListKey.Archive });
         RailBottom.Add(new RailItem { Key = "contacts", Label = "Contacts", Glyph = Glyph.Contact, Mode = ListMode.Contacts });
-        if (!wa) RailBottom.Add(new RailItem { Key = "calls", Label = "Calls", Glyph = Glyph.Phone, Mode = ListMode.Calls });
+        RailBottom.Add(new RailItem { Key = "calls", Label = "Calls", Glyph = Glyph.Phone, Mode = ListMode.Calls });
         RailBottom.Add(new RailItem { Key = "settings", Label = "Settings", Glyph = Glyph.Settings, IsAction = true });
 
         session.Cache.FoldersChanged += () => AppHost.Current.Post(BuildFolders);
@@ -151,6 +151,7 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
 
         SelectRail(RailTop[0]);
         Notifications.Attach(this);
+        if (!session.IsWhatsApp) _calls = new CallManager(session);
     }
 
     private void RefreshMe()
@@ -581,7 +582,7 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
         var kind = ChatInfo.KindOf(chat, _session.Cache);
         var option = chat.CanBeDeletedForAllUsers && kind is ChatKind.Private or ChatKind.Bot ? $"Also clear for {chat.Title}" : null;
         var body = _session.IsWhatsApp
-            ? $"Delete all messages in “{ChatInfo.Title(chat, _session.Cache)}” from this PC? They stay on your phone, but TeleSimple can't download them again."
+            ? $"Delete all messages in “{ChatInfo.Title(chat, _session.Cache)}”? This also clears the chat on your phone."
             : $"Delete all messages in “{ChatInfo.Title(chat, _session.Cache)}”? This can't be undone.";
         var (ok, revoke) = Dialogs.ConfirmWithOption("Clear history?", body, "Clear", option, false);
         if (ok) await MainViewModel.Try(() => _session.ClearHistoryAsync(chatId, revoke));
@@ -595,7 +596,8 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
         var title = ChatInfo.Title(chat, _session.Cache);
         var (verb, body) = kind switch
         {
-            _ when _session.IsWhatsApp => ("Delete chat", $"Remove “{title}” and its history from TeleSimple on this PC? It stays on your phone{(ChatInfo.IsGroup(kind) ? " and you stay in the group" : "")}."),
+            _ when _session.IsWhatsApp && ChatInfo.IsGroup(kind) => ("Leave group", $"Leave “{title}” and delete the chat? This also removes it from your phone."),
+            _ when _session.IsWhatsApp => ("Delete chat", $"Delete the chat with {title}? This also deletes it on your phone."),
             ChatKind.Channel => ("Leave channel", $"Leave “{title}”?"),
             ChatKind.BasicGroup or ChatKind.Supergroup => ("Leave group", $"Leave “{title}” and delete it from your chat list?"),
             _ => ("Delete chat", $"Delete the chat with {title}? This can't be undone."),
@@ -709,6 +711,7 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
         ChatList.Dispose();
         Typing.Dispose();
         Notifications.Detach();
+        _calls?.Dispose();
         _files.Dispose();
         if (FileHub.Current == _files) FileHub.Current = null;
     }

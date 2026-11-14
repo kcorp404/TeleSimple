@@ -48,6 +48,19 @@
         <!-- Screen content: setup / sign-in / workspace -->
         <ContentControl Grid.Row="1" Content="{Binding Content}" Focusable="False" />
 
+        <!-- Local passcode lock -->
+        <Grid Grid.Row="1" Background="{DynamicResource Bg.App}" Visibility="{Binding IsLocked, Converter={StaticResource Vis}}">
+            <StackPanel Width="300" HorizontalAlignment="Center" VerticalAlignment="Center">
+                <Image Source="Assets/Logo.png" Width="52" Height="52" RenderOptions.BitmapScalingMode="HighQuality" />
+                <TextBlock Text="TeleSimple is locked" Style="{StaticResource Text.Heading}" HorizontalAlignment="Center" Margin="0,18,0,6" />
+                <TextBlock Text="Enter your local passcode." Style="{StaticResource Text.Muted}" HorizontalAlignment="Center" />
+                <PasswordBox x:Name="UnlockBox" Style="{StaticResource Input.Password}" Margin="0,20,0,0" ui:Ext.BoundPassword="{Binding UnlockPasscode, Mode=TwoWay}"
+                             AutomationProperties.Name="Passcode" KeyDown="UnlockBox_KeyDown" />
+                <TextBlock Text="{Binding UnlockError}" Foreground="{DynamicResource Danger}" Margin="2,8,0,0" Visibility="{Binding UnlockError, Converter={StaticResource Vis}}" />
+                <Button Style="{StaticResource Btn.Primary}" Content="Unlock" Margin="0,14,0,0" HorizontalAlignment="Stretch" Command="{Binding UnlockCommand}" />
+            </StackPanel>
+        </Grid>
+
         <!-- In-app toasts -->
         <ItemsControl Grid.Row="1" ItemsSource="{Binding Toasts}" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,88" Focusable="False">
             <ItemsControl.ItemTemplate>

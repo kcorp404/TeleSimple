@@ -50,6 +50,32 @@ public sealed partial class ChatViewModel : ObservableObject, IDisposable
     [ObservableProperty] private bool _isOnline;
     [ObservableProperty] private bool _isVerified;
     [ObservableProperty] private bool _isSecret;
+    [ObservableProperty] private bool _canCall;
+    [ObservableProperty] private bool _isForum;
+    [ObservableProperty] private string? _topicTitle;
+
+    /// <summary>Forum supergroups: pick a topic to read and post in (Telegram's topic list).</summary>
+    [RelayCommand]
+    private async Task PickTopic()
+    {
+        IReadOnlyList<TdApi.ForumTopic> topics;
+        try { topics = await _session.GetForumTopicsAsync(ChatId); }
+        catch (TdRequestException ex) { MainViewModel.Notify(ex.Message, true); return; }
+        var picked = Dialogs.PickTopic(topics, _session.OpenTopicOf(ChatId));
+        if (picked == null) return;
+        var (id, title) = picked.Value;
+        _session.SetOpenTopic(ChatId, id);
+        TopicTitle = id == 0 ? null : title;
+        await LoadInitialAsync();
+    }
+
+    [RelayCommand]
+    private async Task ClearTopic()
+    {
+        _session.SetOpenTopic(ChatId, 0);
+        TopicTitle = null;
+        await LoadInitialAsync();
+    }
     [ObservableProperty] private bool _isMuted;
     [ObservableProperty] private ChatKind _kind;
     [ObservableProperty] private bool _canSend;
@@ -147,6 +173,11 @@ public sealed partial class ChatViewModel : ObservableObject, IDisposable
         };
         var userId = ChatInfo.PrivateUserId(chat);
         IsOnline = userId != 0 && Kind != ChatKind.SavedMessages && ChatInfo.IsOnline(cache.GetUser(userId));
+        IsForum = chat.Type is TdApi.ChatType.ChatTypeSupergroup sgt && cache.GetSupergroup(sgt.SupergroupId)?.IsForum == true;
+        // Telegram private calls (WhatsApp calls are answered on the phone).
+        CanCall = !_session.IsWhatsApp && Kind == ChatKind.Private && CallManager.IsAvailable
+            && cache.GetUser(userId)?.Type is TdApi.UserType.UserTypeRegular
+            && cache.GetUserFullInfo(userId)?.CanBeCalled != false;
         RefreshSubtitle();
     }
 
@@ -164,6 +195,12 @@ public sealed partial class ChatViewModel : ObservableObject, IDisposable
         Subtitle = ChatInfo.Subtitle(chat, _session.Cache, DateTimeOffset.Now);
         SubtitleIsActive = Subtitle == "online";
     }
+
+    [RelayCommand]
+    private Task Call() => CallManager.Current?.StartAsync(ChatInfo.PrivateUserId(Chat!), video: false) ?? Task.CompletedTask;
+
+    [RelayCommand]
+    private Task VideoCall() => CallManager.Current?.StartAsync(ChatInfo.PrivateUserId(Chat!), video: true) ?? Task.CompletedTask;
 
     private async Task LoadFullInfoAsync()
     {
@@ -505,6 +542,7 @@ public sealed partial class ChatViewModel : ObservableObject, IDisposable
     private void OnNewMessage(TdApi.Message m)
     {
         if (m.ChatId != ChatId || m.SchedulingState != null) return;
+        if (_session.OpenTopicOf(ChatId) is var topic and not 0 && (m.TopicId as TdApi.MessageTopic.MessageTopicForum)?.ForumTopicId != topic) return;
         AppHost.Current.Post(() =>
         {
             if (_disposed) return;
@@ -786,7 +824,7 @@ public sealed partial class ChatViewModel : ObservableObject, IDisposable
         var title = ids.Length == 1 ? "Delete message?" : $"Delete {ids.Length} messages?";
         var revokeText = canRevoke && Kind != ChatKind.SavedMessages ? (other != null ? $"Also delete for {other}" : "Delete for everyone") : null;
         var body = _session.IsWhatsApp
-            ? (revokeText != null ? "Without “Delete for everyone” the message is removed from this PC only." : "The message is removed from this PC only. It stays on your phone.")
+            ? (revokeText != null ? "Without “Delete for everyone” it's deleted only for you (on your phone too)." : "It's deleted for you, on your phone too.")
             : "This can't be undone.";
         var (ok, revoke) = Dialogs.ConfirmWithOption(title, body, "Delete", revokeText, defaultOption: true);
         if (!ok) return false;
@@ -872,5 +910,6 @@ public sealed partial class ChatViewModel : ObservableObject, IDisposable
         c.FullInfoChanged -= OnFullInfo;
         _typing.Changed -= OnTyping;
         _session.CloseChat(ChatId);
+        _session.SetOpenTopic(ChatId, 0);
     }
 }

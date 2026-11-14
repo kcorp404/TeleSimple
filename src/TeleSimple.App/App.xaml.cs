@@ -56,6 +56,7 @@ public partial class App : Application
             return;
         }
 
+        AppLock.Initialize();
         var vm = new MainViewModel();
         var window = new MainWindow { DataContext = vm };
         MainWindow = window;
@@ -110,6 +111,13 @@ public partial class App : Application
         _tray?.Dispose();
         try { Microsoft.Toolkit.Uwp.Notifications.ToastNotificationManagerCompat.History.Clear(); } catch { /* not registered */ }
         Log.Flush();
+        if (Core.Calls.CallEngine.MediaWasUsed)
+        {
+            // NTgCalls' WebRTC threads deadlock in DLL unload (ExitProcess) once media has run.
+            // Everything is saved and closed by now, so terminate without running DLL detach.
+            _tray = null;
+            System.Diagnostics.Process.GetCurrentProcess().Kill();
+        }
         Shutdown();
     }
 }

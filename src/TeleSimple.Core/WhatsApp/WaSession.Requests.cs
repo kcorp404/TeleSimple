@@ -118,6 +118,8 @@ public sealed partial class WaSession
             case TdApi.ToggleChatIsMarkedAsUnread u:
             {
                 var jid = RequireJid(u.ChatId);
+                // App-state mutation, so the phone shows the same read/unread state.
+                await _bridge.CallAsync("mark_chat_read", WithLastRange(jid, new JsonObject { ["jid"] = jid, ["read"] = !u.IsMarkedAsUnread })).ConfigureAwait(false);
                 MutateChat(jid, c => c.MarkedUnread = u.IsMarkedAsUnread, unread: true);
                 return Ok;
             }
@@ -158,7 +160,57 @@ public sealed partial class WaSession
             case TdApi.DeleteChatHistory h:
             {
                 var jid = RequireJid(h.ChatId);
+                // Synced like WA Web: the chat is deleted / cleared on the phone and other devices too.
+                await _bridge.CallAsync(h.RemoveFromChatList ? "delete_chat" : "clear_chat", WithLastRange(jid, new JsonObject { ["jid"] = jid })).ConfigureAwait(false);
                 if (h.RemoveFromChatList) RemoveChatLocally(jid); else ClearChatLocally(jid);
+                return Ok;
+            }
+            case TdApi.LeaveChat l:
+            {
+                var jid = RequireJid(l.ChatId);
+                if (!IsGroupJid(jid)) throw Unavailable();
+                await _bridge.CallAsync("leave_group", new JsonObject { ["jid"] = jid }).ConfigureAwait(false);
+                MutateChat(jid, c => c.ReadOnly = true);
+                Publish(new TdApi.Update.UpdateBasicGroup { BasicGroup = new TdApi.BasicGroup { Id = IdOf(jid), MemberCount = Math.Max(0, _groupMembers.GetValueOrDefault(jid) - 1), Status = new TdApi.ChatMemberStatus.ChatMemberStatusLeft(), IsActive = true } });
+                return Ok;
+            }
+            case TdApi.SetChatTitle t:
+            {
+                var jid = RequireJid(t.ChatId);
+                if (!IsGroupJid(jid)) throw Unavailable();
+                await _bridge.CallAsync("set_subject", new JsonObject { ["jid"] = jid, ["subject"] = t.Title ?? "" }).ConfigureAwait(false);
+                MutateChat(jid, c => c.Name = t.Title ?? c.Name);
+                Publish(new TdApi.Update.UpdateChatTitle { ChatId = t.ChatId, Title = TitleOf(jid) });
+                return Ok;
+            }
+            case TdApi.CreateNewBasicGroupChat g:
+            {
+                var members = new JsonArray();
+                foreach (var uid in g.UserIds ?? [])
+                    if (_userJids.TryGetValue(uid, out var uj) && !IsGroupJid(uj)) members.Add(uj);
+                var created = await _bridge.CallAsync("create_group", new JsonObject { ["subject"] = g.Title ?? "", ["participants"] = members }, TimeSpan.FromSeconds(60)).ConfigureAwait(false);
+                ApplyGroup(created);
+                var gj = J(Str(created, "jid"));
+                MutateChat(gj, c => c.LastTs = DateTimeOffset.UtcNow.ToUnixTimeSeconds(), positions: true);
+                return new TdApi.CreatedBasicGroupChat { ChatId = ChatIdFor(gj), FailedToAddMembers = null };
+            }
+            case TdApi.SetMessageSenderBlockList b:
+                await SetBlockedCoreAsync(b.SenderId, b.BlockList != null).ConfigureAwait(false);
+                return Ok;
+            case TdApi.GetBlockedMessageSenders:
+                await RefreshBlocklistAsync().ConfigureAwait(false);
+                return BlockedSenders();
+            case TdApi.ForwardMessages f:
+                return await ForwardAsync(f.ChatId, f.FromChatId, f.MessageIds ?? []).ConfigureAwait(false);
+            case TdApi.SetPollAnswer pa:
+                await VoteAsync(pa.ChatId, pa.MessageId, pa.OptionIds ?? []).ConfigureAwait(false);
+                return Ok;
+            case TdApi.SetProfilePhoto sp when sp.Photo is TdApi.InputChatPhoto.InputChatPhotoStatic { Photo: TdApi.InputFile.InputFileLocal local }:
+            {
+                // WhatsApp expects a square JPEG; the app prepares one before calling this.
+                await _bridge.CallAsync("set_photo", new JsonObject { ["path"] = local.Path }).ConfigureAwait(false);
+                _store.SetAvatar(_myJid, new WaAvatar { CheckedAt = 0 });
+                RefreshUser(_myJid);
                 return Ok;
             }
             case TdApi.CreatePrivateChat p:
@@ -198,7 +250,7 @@ public sealed partial class WaSession
                 if (string.IsNullOrEmpty(m.ReplyTo)) throw NotFound();
                 if (_store.GetByWaId(jid, m.ReplyTo) is { } target) return ToMessage(jid, target);
                 // Quoted message isn't stored locally: show WhatsApp's embedded quote.
-                var rs = NormalizeJid(m.ReplySender);
+                var rs = J(m.ReplySender);
                 return new TdApi.Message
                 {
                     Id = 0, ChatId = rq.ChatId, Date = (int)m.Ts,
@@ -221,7 +273,7 @@ public sealed partial class WaSession
                     CanBeEdited = m.FromMe && sent && !m.Revoked && age < 15 * 60 && m.Kind is "text" or "image" or "video" or "document",
                     CanBeReplied = !m.Revoked && sent,
                     CanBeSaved = true,
-                    CanBeForwarded = false,
+                    CanBeForwarded = sent && !m.Revoked && m.Kind is not ("call" or "poll" or "unsupported") && (!m.HasMedia || !string.IsNullOrEmpty(m.Blob)),
                     CanBePinned = false,
                     CanGetLink = false,
                 };
@@ -399,8 +451,15 @@ public sealed partial class WaSession
                     NextFromMessageId = older.Count > 0 && all.Any(m => m.Id < older[^1].Id) ? older[^1].Id : 0,
                 };
             }
-            case TdApi.SearchCallMessages:
-                return new TdApi.FoundMessages { TotalCount = 0, Messages = [], NextOffset = "" };
+            case TdApi.SearchCallMessages sc:
+            {
+                var calls = new List<TdApi.Message>();
+                foreach (var ch in _store.Chats)
+                    foreach (var m in _store.All(ch.Jid))
+                        if (m.Kind == "call" && (!sc.OnlyMissed || m.CallResult == "missed")) calls.Add(ToMessage(ch.Jid, m));
+                var page = calls.OrderByDescending(m => m.Date).Take(Math.Max(1, sc.Limit)).ToArray();
+                return new TdApi.FoundMessages { TotalCount = calls.Count, Messages = page, NextOffset = "" };
+            }
 
             // ---- profile
             case TdApi.SetName n:
@@ -507,18 +566,20 @@ public sealed partial class WaSession
         Publish(new TdApi.Update.UpdateChatIsMarkedAsUnread { ChatId = chatId, IsMarkedAsUnread = false });
         PublishUnreadCounts();
         if (c.Unread == 0) RemoveNotifications(c);
-        if (!AppSettingsSendReadReceipts || unreadIncoming.Count == 0) return;
+        // An explicit "mark as read" from the chat list is also an app-state mutation, as in WA Web.
+        if (readAll) _bridge.Post("mark_chat_read", WithLastRange(jid, new JsonObject { ["jid"] = jid, ["read"] = true }));
+        if (unreadIncoming.Count == 0) return;
+        // Read receipts go out exactly as WhatsApp's own clients send them; the bridge applies the
+        // account's read-receipt privacy setting (sending "read-self" when they're turned off), so
+        // the phone and other devices clear the chat and its notifications either way.
         // Groups need the participant of each message; 1:1 chats don't.
-        foreach (var bySender in unreadIncoming.GroupBy(m => IsGroupJid(jid) ? NormalizeJid(m.Sender) : ""))
+        foreach (var bySender in unreadIncoming.GroupBy(m => IsGroupJid(jid) ? J(m.Sender) : ""))
         {
             var arr = new JsonArray();
             foreach (var m in bySender.TakeLast(50)) arr.Add(m.WaId);
             _bridge.Post("mark_read", new JsonObject { ["chat"] = jid, ["sender"] = bySender.Key, ["ids"] = arr });
         }
     }
-
-    /// <summary>Read receipts are sent like WhatsApp's own clients do; the app can turn them off.</summary>
-    public bool AppSettingsSendReadReceipts { get; set; } = true;
 
     // ---------------------------------------------------------------- sending
 
@@ -745,6 +806,14 @@ public sealed partial class WaSession
                 RefreshLastIf(jid, m);
                 continue;
             }
+            if (m.WaId.Length > 0 && !m.WaId.StartsWith("call:", StringComparison.Ordinal))
+            {
+                // "Delete for me" syncs to the phone and other linked devices.
+                _bridge.Post("delete_for_me", new JsonObject
+                {
+                    ["chat"] = jid, ["target"] = m.WaId, ["from_me"] = m.FromMe, ["sender"] = m.FromMe ? "" : SenderJidOf(jid, m), ["ts"] = m.Ts,
+                });
+            }
             if (m.LocalPath != null && m.LocalPath.StartsWith(_store.FilesDirectory, StringComparison.OrdinalIgnoreCase))
             {
                 try { File.Delete(m.LocalPath); } catch (IOException) { }
@@ -768,7 +837,7 @@ public sealed partial class WaSession
         if (m.WaId.Length == 0) throw TdErrors.External("Wait until the message is sent.", 400);
         await _bridge.CallAsync("react", new JsonObject
         {
-            ["chat"] = jid, ["target"] = m.WaId, ["from_me"] = m.FromMe, ["sender"] = m.FromMe ? "" : NormalizeJid(m.Sender), ["emoji"] = emoji,
+            ["chat"] = jid, ["target"] = m.WaId, ["from_me"] = m.FromMe, ["sender"] = m.FromMe ? "" : J(m.Sender), ["emoji"] = emoji,
         }).ConfigureAwait(false);
         m.Reactions ??= new Dictionary<string, string>(StringComparer.Ordinal);
         if (emoji.Length == 0) m.Reactions.Remove("me"); else m.Reactions["me"] = emoji;
@@ -781,6 +850,7 @@ public sealed partial class WaSession
     private TdApi.File? FileById(int fileId)
     {
         if (!_fileRefs.TryGetValue(fileId, out var r)) return null;
+        if (r.MessageId == AvatarMarker) return AvatarFileOf(r.Jid);
         var m = _store.Get(r.Jid, r.MessageId);
         return m == null ? null : FileOf(r.Jid, m);
     }
@@ -794,6 +864,11 @@ public sealed partial class WaSession
     private Task<string?> StartDownload(int fileId)
     {
         if (!_fileRefs.TryGetValue(fileId, out var r)) return Task.FromResult<string?>(null);
+        if (r.MessageId == AvatarMarker)
+        {
+            if (AvatarFileOf(r.Jid) is { Local.IsDownloadingCompleted: true } ready) return Task.FromResult<string?>(ready.Local.Path);
+            return _downloads.GetOrAdd(fileId, _ => DownloadAvatarAsync(fileId, r.Jid));
+        }
         var m = _store.Get(r.Jid, r.MessageId);
         if (m == null) return Task.FromResult<string?>(null);
         if (ExistingPathOf(r.Jid, m) is { } existing) return Task.FromResult<string?>(existing);

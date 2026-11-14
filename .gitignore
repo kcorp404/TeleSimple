@@ -9,3 +9,4 @@ build/vcruntime/*.dll
 
 # Rust build output for the WhatsApp bridge
 native/wa-bridge/target/
+native/ntgcalls/bin/

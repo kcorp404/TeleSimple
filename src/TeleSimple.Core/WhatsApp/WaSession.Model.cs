@@ -121,6 +121,8 @@ public sealed partial class WaSession
             },
             DraftMessage = DraftOf(c),
             ClientData = "",
+            Photo = jid == _myJid ? null : ChatPhotoOf(jid),
+            BlockList = _blocked.ContainsKey(jid) ? new TdApi.BlockList.BlockListMain() : null,
         };
     }
 
@@ -185,7 +187,7 @@ public sealed partial class WaSession
     /// <summary>Applies a change to a chat and publishes what it affects.</summary>
     private void MutateChat(string jid, Action<WaChat> change, bool positions = false, bool notifications = false, bool unread = false)
     {
-        jid = NormalizeJid(jid);
+        jid = J(jid);
         if (jid.Length == 0) return;
         var c = _store.GetOrAddChat(jid, out var created);
         lock (_store.Gate) change(c);
@@ -255,7 +257,7 @@ public sealed partial class WaSession
     private string SenderJidOf(string chatJid, WaMessage m)
     {
         if (m.FromMe) return _myJid;
-        var s = NormalizeJid(m.Sender);
+        var s = J(m.Sender);
         return s.Length > 0 ? s : chatJid;
     }
 
@@ -299,7 +301,7 @@ public sealed partial class WaSession
             var reply = new TdApi.MessageReplyTo.MessageReplyToMessage { ChatId = chatId, MessageId = target?.Id ?? 0 };
             if (target == null)
             {
-                var rs = NormalizeJid(m.ReplySender);
+                var rs = J(m.ReplySender);
                 reply.Origin = new TdApi.MessageOrigin.MessageOriginUser { SenderUserId = rs.Length == 0 || rs == _myJid ? MyUserId : EnsureUser(rs) };
                 reply.OriginSendDate = (int)m.Ts;
                 if (!string.IsNullOrEmpty(m.ReplyText))
@@ -570,10 +572,9 @@ public sealed partial class WaSession
                 };
             }
             case "poll":
-            {
-                var text = "📊 " + (m.Text.Length > 0 ? m.Text : "Poll") + "\nVote on your phone — polls are view-only in TeleSimple.";
-                return new TdApi.MessageContent.MessageText { Text = Plain(text) };
-            }
+                return PollContent(m);
+            case "call":
+                return CallContent(m);
             default:
                 return new TdApi.MessageContent.MessageUnsupported();
         }
@@ -596,7 +597,7 @@ public sealed partial class WaSession
     /// <summary>Short plain text of a message (for reply quotes sent to WhatsApp).</summary>
     private static string QuoteTextOf(WaMessage m) => m.Kind switch
     {
-        "text" or "poll" => m.Text,
+        "text" => m.Text,
         "image" => string.IsNullOrEmpty(m.Caption) ? "Photo" : m.Caption,
         "video" => string.IsNullOrEmpty(m.Caption) ? "Video" : m.Caption,
         "gif" => "GIF",
@@ -606,17 +607,19 @@ public sealed partial class WaSession
         "sticker" => "Sticker",
         "location" => "Location",
         "contact" => "Contact",
+        "poll" => "Poll: " + m.Text,
+        "call" => m.CallVideo ? "Video call" : "Call",
         _ => "Message",
     };
 
     // ---------------------------------------------------------------- incoming traffic
 
-    private static WaMessage ParseMessage(JsonElement e)
+    private WaMessage ParseMessage(JsonElement e)
     {
         var m = new WaMessage
         {
             WaId = Str(e, "id"),
-            Sender = NormalizeJid(Str(e, "sender")),
+            Sender = J(Str(e, "sender")),
             FromMe = Bool(e, "from_me"),
             Ts = Num(e, "ts"),
             Kind = Str(e, "kind") is { Length: > 0 } k ? k : "unsupported",
@@ -641,6 +644,10 @@ public sealed partial class WaSession
             ReplySender = OptStr(e, "reply_sender"),
             ReplyText = OptStr(e, "reply_text"),
             Forwarded = Bool(e, "forwarded"),
+            PollSecret = OptStr(e, "poll_secret"),
+            PollMulti = Bool(e, "poll_multi"),
+            PollOptions = e.TryGetProperty("poll_options", out var po) && po.ValueKind == JsonValueKind.Array
+                ? po.EnumerateArray().Select(x => x.GetString() ?? "").Where(x => x.Length > 0).ToList() : null,
         };
         if (m.Ts <= 0) m.Ts = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
         return m;
@@ -649,7 +656,7 @@ public sealed partial class WaSession
     /// <summary>A live message (or one replayed in a history batch when <paramref name="live"/> is false).</summary>
     private void OnMessage(JsonElement e, bool live)
     {
-        var jid = NormalizeJid(Str(e, "chat"));
+        var jid = J(Str(e, "chat"));
         if (jid.Length == 0 || jid == "status@broadcast" || jid.EndsWith("@newsletter", StringComparison.Ordinal) || jid.EndsWith("@broadcast", StringComparison.Ordinal)) return;
         var kind = Str(e, "kind");
         var target = Str(e, "target");
@@ -682,11 +689,14 @@ public sealed partial class WaSession
                 RefreshLastIf(jid, m);
                 return;
             }
+            case "poll_vote":
+                OnPollVote(jid, e);
+                return;
             case "reaction":
             {
                 var m = _store.GetByWaId(jid, target);
                 if (m == null) return;
-                var who = Bool(e, "from_me") ? "me" : NormalizeJid(Str(e, "sender")) is { Length: > 0 } s ? s : jid;
+                var who = Bool(e, "from_me") ? "me" : J(Str(e, "sender")) is { Length: > 0 } s ? s : jid;
                 var emoji = Str(e, "emoji");
                 m.Reactions ??= new Dictionary<string, string>(StringComparer.Ordinal);
                 if (emoji.Length == 0) m.Reactions.Remove(who); else m.Reactions[who] = emoji;
@@ -748,7 +758,10 @@ public sealed partial class WaSession
 
     private void OnHistoryChat(JsonElement e)
     {
-        var jid = NormalizeJid(Str(e, "jid"));
+        var pnJid = NormalizeJid(Str(e, "pn"));
+        var lidJid = NormalizeJid(Str(e, "lid"));
+        if (pnJid.Length > 0 && lidJid.Length > 0) _store.SetAlias(lidJid, pnJid);
+        var jid = J(Str(e, "jid"));
         if (jid.Length == 0 || jid == "status@broadcast" || jid.EndsWith("@newsletter", StringComparison.Ordinal) || jid.EndsWith("@broadcast", StringComparison.Ordinal)) return;
         var c = _store.GetOrAddChat(jid, out var created);
         var added = new List<WaMessage>();
@@ -757,6 +770,7 @@ public sealed partial class WaSession
             {
                 var kind = Str(me, "kind");
                 if (kind is "revoke" or "edit" or "reaction") continue;
+                if (kind == "poll_vote") { OnPollVote(jid, me); continue; }
                 var m = ParseMessage(me);
                 var stored = _store.Add(jid, m, out var isNew);
                 if (isNew) added.Add(stored);
@@ -813,7 +827,7 @@ public sealed partial class WaSession
 
     private void OnReceipt(JsonElement e)
     {
-        var jid = NormalizeJid(Str(e, "chat"));
+        var jid = J(Str(e, "chat"));
         var c = _store.GetChat(jid);
         if (c == null) return;
         var type = Str(e, "type");

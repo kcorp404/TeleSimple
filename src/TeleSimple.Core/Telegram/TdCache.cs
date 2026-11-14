@@ -80,6 +80,8 @@ public sealed class TdCache
     public event Action<string>? OptionChanged;
     public event Action<TdApi.Update.UpdateServiceNotification>? ServiceNotification;
     public event Action<TdApi.Update.UpdateTermsOfService>? TermsOfServiceUpdated;
+    public event Action<TdApi.Call>? CallUpdated;
+    public event Action<int, byte[]>? CallSignalingReceived;
 
     // ---- accessors ----
     public TdApi.Chat? GetChat(long id) => _chats.TryGetValue(id, out var c) ? c : null;
@@ -296,6 +298,8 @@ public sealed class TdCache
             case TdApi.Update.UpdateActiveNotifications u: ActiveNotificationsReceived?.Invoke(u); break;
             case TdApi.Update.UpdateServiceNotification u: ServiceNotification?.Invoke(u); break;
             case TdApi.Update.UpdateTermsOfService u: TermsOfServiceUpdated?.Invoke(u); break;
+            case TdApi.Update.UpdateCall u: CallUpdated?.Invoke(u.Call); break;
+            case TdApi.Update.UpdateNewCallSignalingData u: CallSignalingReceived?.Invoke(u.CallId, u.Data ?? []); break;
         }
     }
 
