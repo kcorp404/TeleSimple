@@ -1,0 +1,52 @@
+# Development log
+
+## 2026-11-13 — beta 1
+
+**Environment.** Windows 11 26200, .NET SDK 10.0.402, VS 2022 C++ redist (for TDLib's MSVC runtime),
+Inno Setup 6. Telegram Desktop installed at `%APPDATA%\Telegram Desktop` (used as reference).
+
+**TDLib strategy.** Building TDLib from source (vcpkg + OpenSSL + gperf, ~1 h) was unnecessary:
+`tdlib.native.win-x64 1.8.69` ships `tdjson.dll` + OpenSSL 3 + zlib built from the same commit as the
+`TDLib 1.8.69` .NET bindings (tdsharp). TDLib needs the MSVC runtime, which is deployed app-local.
+
+**Stack.** WPF on .NET 10 chosen over WinUI 3 (deployment complexity, list virtualisation for
+reverse-scrolling chat) and Rust/C++ (UI toolkit maturity, velocity). See ARCHITECTURE.md.
+
+### Reference findings (REA skill on the installed Telegram Desktop)
+The shipped `Telegram.exe` (250 MB, Qt, x64) was inspected with REA (`inspect_pe_resources`:
+icon group + version resources only) and its embedded English string table and shortcut table
+were extracted from the binary. Native UI observation in REA is macOS-only, so behaviour came from
+the shipped artifact's data rather than runtime capture. Findings applied:
+
+- **Message context menu order:** Reply · Quote & Reply · Edit · Forward · Send Now/Reschedule (scheduled) ·
+  Delete · Select · Report · Pin/Unpin · Copy Selected Text · Copy Text · Copy Message Link · Save As… /
+  Show in Folder / Copy Image (media). TeleSimple uses: reactions row, Reply, Edit, Copy Text, Copy Message
+  Link, Pin, Forward, Select, Translate, file actions, Report, Delete (destructive last, in red).
+- **Multi-select actions:** Forward Selected · Delete Selected · Clear Selection → TeleSimple's selection bar.
+- **Chat list menu:** Pin/Unpin, Mark as read/unread, Archive, Mute notifications, Add to folder,
+  Clear history, Delete chat / Leave group / Block user.
+- **Send button menu:** "Send without sound", "Schedule message", "Send when online" (private chats);
+  schedule dialog = day + time.
+- **Composer placeholder:** "Write a message…", "Broadcast a message…" for channels.
+- **Pinned bar:** "Pinned message #N"; clicking cycles to the previous pin.
+- **Shortcut table** (strings in the binary): ctrl+0 (Saved Messages), ctrl+1…9 (folders), ctrl+pgup/pgdown
+  and alt+up/down (switch chats), ctrl+f, ctrl+w/ctrl+f4, ctrl+m, ctrl+q, ctrl+k, ctrl+shift+x/m/p
+  (strike/mono/spoiler formatting). TeleSimple uses the same defaults, rebindable in Settings.
+- **Settings structure:** My Account · Notifications · Privacy and Security · Chat Settings · Folders ·
+  Advanced (Data and storage, Version) · Active sessions · Language. TeleSimple mirrors this grouping.
+- **Profile tabs:** Media · Files · Links · Music · Voice · Groups in common → TeleSimple's "Shared" tabs.
+
+### Decisions & notes
+- History list is a vertically flipped virtualised ListBox (newest = index 0) so new messages never
+  cause scroll jumps and older pages append at the end. Wheel and PageUp/Down are re-inverted with a
+  small smooth-scroll animator.
+- WPF can't draw colour emoji; Emoji.Wpf renders Segoe UI Emoji COLR glyphs inline.
+- Notifications use TDLib's own notification manager so Telegram's mute/scope/mention rules apply.
+- Message capabilities (edit/delete-for-all/pin/forward…) come from `getMessageProperties` (TDLib 1.8.69
+  moved them off the Message object), queried when the context menu opens.
+- A style key collided with a brush key (`Text.Secondary`) and crashed the first launch; styles that
+  share names with brushes are now avoided (`Text.Muted`).
+
+### Measurements (Release, self-contained, R2R, this machine)
+- Cold start to window: ~0.7 s. Private memory at the sign-in screen: ~100 MB. Idle CPU: <0.5 %.
+- Installer 68 MB; installed size 253 MB (self-contained .NET + TDLib).

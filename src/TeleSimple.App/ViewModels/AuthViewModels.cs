@@ -52,7 +52,7 @@ public enum AuthStep { Phone, Qr, Code, Password, PasswordRecovery, Registration
 public sealed partial class AuthViewModel : ObservableObject
 {
     private readonly TdSession _session;
-    private bool _phoneOverride;
+
 
     [ObservableProperty] private AuthStep _step = AuthStep.Phone;
     [ObservableProperty] private string _phone = "";
@@ -116,7 +116,7 @@ public sealed partial class AuthViewModel : ObservableObject
                 QrImage = RenderQr(s.QrLink);
                 break;
             case AuthStage.WaitCode:
-                _phoneOverride = false;
+
                 Step = AuthStep.Code;
                 Code = "";
                 CodeHint = s.CodeDeliveryDescription ?? "";
@@ -183,7 +183,7 @@ public sealed partial class AuthViewModel : ObservableObject
             Error = "Enter your phone number in international format, including the country code.";
             return Task.CompletedTask;
         }
-        _phoneOverride = false;
+
         return Run(() => _session.SubmitPhoneNumberAsync(Phone));
     }
 
@@ -197,7 +197,7 @@ public sealed partial class AuthViewModel : ObservableObject
     [RelayCommand]
     private void UsePhone()
     {
-        _phoneOverride = true;
+
         Error = null;
         Busy = false;
         Step = AuthStep.Phone;
@@ -257,7 +257,7 @@ public sealed partial class AuthViewModel : ObservableObject
     [RelayCommand]
     private void WrongNumber()
     {
-        _phoneOverride = true;
+
         Step = AuthStep.Phone;
         Error = null;
     }

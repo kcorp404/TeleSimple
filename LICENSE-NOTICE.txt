@@ -1,0 +1,28 @@
+TeleSimple — unofficial Telegram client for Windows (beta)
+
+TeleSimple is an independent application. It is NOT made, endorsed or supported by Telegram.
+"Telegram" is a trademark of Telegram FZ-LLC.
+
+TeleSimple connects to Telegram using TDLib, Telegram's official open-source client library, and
+your own Telegram API credentials. It contains no telemetry or analytics and does not contact any
+server other than Telegram's.
+
+Encryption: cloud chats are protected by Telegram's client–server encryption (MTProto) and are
+stored on Telegram's servers. Only Secret Chats are end-to-end encrypted.
+
+This is beta software provided "as is", without warranty of any kind. Use it at your own risk.
+
+Third-party components
+----------------------
+- TDLib (Telegram Database Library) — Boost Software License 1.0 — https://github.com/tdlib/td
+- tdsharp / TDLib .NET bindings — MIT — https://github.com/egramtel/tdsharp
+- tdlib.native prebuilt binaries — BSL-1.0 / MIT — https://github.com/ForNeVeR/tdlib.native
+- OpenSSL 3 — Apache License 2.0 — https://www.openssl.org
+- zlib — zlib License — https://zlib.net
+- Newtonsoft.Json — MIT
+- CommunityToolkit.Mvvm — MIT
+- Microsoft.Toolkit.Uwp.Notifications — MIT
+- Emoji.Wpf — WTFPL — https://github.com/samhocevar/emoji.wpf
+- QRCoder — MIT — https://github.com/codebude/QRCoder
+- .NET runtime and WPF — MIT
+- Microsoft Visual C++ runtime — redistributed under the Microsoft Visual Studio redistribution terms
