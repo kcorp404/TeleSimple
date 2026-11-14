@@ -37,6 +37,10 @@ public sealed class AppPaths
     public string AccountDatabaseDirectory(int slot) => Path.Combine(AccountDirectory(slot), "db");
     public string AccountFilesDirectory(int slot) => Path.Combine(AccountDirectory(slot), "files");
     public string AccountKeyFile(int slot) => Path.Combine(AccountDirectory(slot), "dbkey.bin");
+    /// <summary>whatsapp-rust's Signal/session store for a WhatsApp slot.</summary>
+    public string WhatsAppSessionFile(int slot) => Path.Combine(AccountDirectory(slot), "whatsapp.db");
+    /// <summary>TeleSimple's own local message history for a WhatsApp slot (WhatsApp keeps no server history).</summary>
+    public string WhatsAppDataDirectory(int slot) => Path.Combine(AccountDirectory(slot), "wa");
 
     public static string DefaultDownloadsDirectory
     {

@@ -77,13 +77,13 @@
 
                 <!-- Actions -->
                 <StackPanel Margin="0,14,0,0">
-                    <Button Style="{StaticResource InfoRow}" Command="{Binding StartSecretChatCommand}" Visibility="{Binding IsPrivate, Converter={StaticResource Vis}}">
+                    <Button Style="{StaticResource InfoRow}" Command="{Binding StartSecretChatCommand}" Visibility="{Binding IsTelegramPrivate, Converter={StaticResource Vis}}">
                         <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE72E;" Style="{StaticResource Icon}" Margin="0,0,12,0" /><TextBlock Text="Start secret chat" /></StackPanel>
                     </Button>
-                    <Button Style="{StaticResource InfoRow}" Command="{Binding CreateInviteLinkCommand}" Visibility="{Binding IsGroup, Converter={StaticResource Vis}}">
+                    <Button Style="{StaticResource InfoRow}" Command="{Binding CreateInviteLinkCommand}" Visibility="{Binding IsTelegramGroup, Converter={StaticResource Vis}}">
                         <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE71B;" Style="{StaticResource Icon}" Margin="0,0,12,0" /><TextBlock Text="Copy invite link" /></StackPanel>
                     </Button>
-                    <Button Style="{StaticResource InfoRow}" Command="{Binding ToggleBlockCommand}" Visibility="{Binding IsPrivate, Converter={StaticResource Vis}}">
+                    <Button Style="{StaticResource InfoRow}" Command="{Binding ToggleBlockCommand}" Visibility="{Binding IsTelegramPrivate, Converter={StaticResource Vis}}">
                         <StackPanel Orientation="Horizontal">
                             <TextBlock Text="&#xF140;" Style="{StaticResource Icon}" Margin="0,0,12,0" Foreground="{DynamicResource Danger}" />
                             <TextBlock Foreground="{DynamicResource Danger}">
@@ -106,6 +106,7 @@
                                         <Style.Triggers>
                                             <DataTrigger Binding="{Binding IsGroup}" Value="True"><Setter Property="Text" Value="Leave group" /></DataTrigger>
                                             <DataTrigger Binding="{Binding IsChannel}" Value="True"><Setter Property="Text" Value="Leave channel" /></DataTrigger>
+                                            <DataTrigger Binding="{Binding IsWhatsApp}" Value="True"><Setter Property="Text" Value="Delete chat from this PC" /></DataTrigger>
                                         </Style.Triggers>
                                     </Style>
                                 </TextBlock.Style>

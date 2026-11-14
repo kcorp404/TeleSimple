@@ -91,9 +91,45 @@ loaded messages is kept per open chat and released when the chat closes.
 
 ## Accounts
 
-`AccountRegistry` stores numbered account slots. Each slot has its own TDLib database and
-`TdSession`; only the active session is connected. Switching accounts disposes the current
-session (TDLib `close`) and opens the selected one.
+`AccountRegistry` stores numbered account slots, each tagged with a `Platform` (Telegram or
+WhatsApp; files written before WhatsApp support default to Telegram). Each slot has its own data
+folder and session; only the active session is connected. Switching accounts disposes the current
+session and opens the selected one, so the app behaves like a unified messenger without a merged
+inbox. First run and "Add account" start with an account-type choice (`PlatformChoiceViewModel`).
+
+## WhatsApp
+
+WhatsApp is added **behind the existing session API** rather than as a second UI:
+
+```
+WPF views/view-models (unchanged, plus a few IsWhatsApp checks)
+        │  TdApi functions / TdApi updates
+TdSession (TDLib)          WaSession : TdSession
+                                 │  JSON lines over stdin/stdout
+                           telesimple-wa.exe (Rust, whatsapp-rust 0.7, Signal store in whatsapp.db)
+```
+
+- `WaSession` overrides `SendAsync<T>` and answers the TDLib functions the UI uses (history,
+  send/edit/delete, reactions, read state, drafts, pin/mute/archive, downloads, profile, search)
+  from the bridge and a local store; anything else fails with a clear "isn't available for
+  WhatsApp" message. Incoming WhatsApp traffic is turned into ordinary TDLib updates
+  (`updateNewChat`, `updateNewMessage`, `updateChatReadInbox`, `updateFile`, …) so `TdCache`,
+  the chat list, the timeline and notifications work unchanged.
+- Identity mapping: a JID's FNV-1a hash (53-bit) is the user id and private chat id; groups use the
+  negated hash as chat id and the hash as basic-group id. Message ids are time-ordered
+  (`unix_seconds * 1000 + n`) and mapped to WhatsApp message ids in the store.
+- `WaStore` persists chats (`chats.json`), names (`names.json`), the profile (`me.json`) and one
+  append-only JSON-lines file per chat (last record wins; compacted on load). WhatsApp gives a
+  linked device an initial history sync and live traffic only, so this local copy *is* the history.
+- Formatting: the composer keeps TDLib markdown; `WaFormatting` converts entities to WhatsApp
+  markup (`*bold*`, `_italic_`, `~strike~`, `` `code` ``, ```` ``` ````) and parses incoming markup back.
+- Linking: QR (`qr` events) or the 8-character phone pairing code (`pair_phone`). A linked account
+  opens offline-first from its local store and reconnects in the background.
+- UI differences are limited to where WhatsApp genuinely differs: no channels, calls, folders,
+  secret chats, usernames, last names, privacy/session/proxy pages, scheduled/silent sends or
+  sticker/GIF panels; a single name + About in the profile; "Message yourself" instead of Saved
+  Messages; local-only delete/clear wording; a read-receipts toggle; and the quiet
+  "use at your own risk" chip in the title bar.
 
 ## Notifications
 

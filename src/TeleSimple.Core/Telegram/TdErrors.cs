@@ -18,6 +18,12 @@ public sealed class TdRequestException(TdApi.Error error, string userMessage) : 
 
 public static partial class TdErrors
 {
+    /// <summary>Error code used by non-Telegram engines; the message is already human text.</summary>
+    public const int ExternalCode = 599;
+
+    public static TdRequestException External(string message, int code = ExternalCode) =>
+        new(new TdApi.Error { Code = code, Message = message }, message);
+
     public static TdRequestException Wrap(TdApi.Error error) => new(error, Describe(error));
 
     public static int? RetryAfter(TdApi.Error error)
@@ -48,6 +54,8 @@ public static partial class TdErrors
         var msg = error.Message ?? "";
         if (RetryAfter(error) is { } wait)
             return $"Too many attempts. Please try again in {FormatWait(wait)}.";
+
+        if (error.Code == ExternalCode) return msg;
 
         return msg switch
         {

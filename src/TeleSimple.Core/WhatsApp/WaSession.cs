@@ -1,0 +1,547 @@
+using System.Collections.Concurrent;
+using System.Net.NetworkInformation;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using TdLib;
+using TeleSimple.Core.Accounts;
+using TeleSimple.Core.Diagnostics;
+using TeleSimple.Core.Storage;
+using TeleSimple.Core.Telegram;
+
+namespace TeleSimple.Core.WhatsApp;
+
+/// <summary>
+/// A WhatsApp account presented through the same session API as Telegram. It runs the
+/// whatsapp-rust bridge, keeps history in a local <see cref="WaStore"/>, and answers the TDLib
+/// functions the UI sends by translating them to WhatsApp operations. State reaches the UI as
+/// ordinary TDLib updates through <see cref="TdCache"/>, so views stay platform-agnostic; the few
+/// places where WhatsApp behaves differently check <see cref="TdSession.IsWhatsApp"/>.
+/// </summary>
+public sealed partial class WaSession : TdSession
+{
+    private readonly WaBridge _bridge = new();
+    private readonly WaStore _store;
+    private readonly ConcurrentDictionary<long, string> _chatJids = new();   // chat id → jid
+    private readonly ConcurrentDictionary<long, string> _userJids = new();   // user id → jid
+    private readonly ConcurrentDictionary<long, TdApi.User> _users = new();
+    private readonly ConcurrentDictionary<string, int> _groupMembers = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, List<(string Jid, bool Admin)>> _groupParticipants = new(StringComparer.Ordinal);
+    private volatile bool _closing;
+    private bool _started;
+    private bool _everConnected;
+    private long _openChatId;
+    private string _myJid = "";
+    private int _notificationSeq;
+    private readonly TaskCompletionSource _stopped = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly Dictionary<string, bool> _scopeMuted = new() { ["private"] = false, ["group"] = false, ["channel"] = false };
+
+    public WaSession(AppPaths paths, int slot) : base(paths, slot)
+    {
+        _store = new WaStore(paths.WhatsAppDataDirectory(slot));
+        Cache.IsWhatsApp = true;
+    }
+
+    public override Platform Platform => Platform.WhatsApp;
+    public override bool IsRunning => _started && !_closing && Auth.Stage is not (AuthStage.Closed or AuthStage.Failed);
+    public string FilesDirectory => _store.FilesDirectory;
+
+    // ---------------------------------------------------------------- ids
+
+    /// <summary>Stable 53-bit id for a JID (FNV-1a), positive so it doubles as a user id.</summary>
+    public static long IdOf(string jid)
+    {
+        unchecked
+        {
+            var h = 14695981039346656037UL;
+            foreach (var ch in jid.ToLowerInvariant())
+            {
+                h ^= ch;
+                h *= 1099511628211UL;
+            }
+            var v = (long)(h & 0x1F_FFFF_FFFF_FFFFUL);
+            return v == 0 ? 1 : v;
+        }
+    }
+
+    public static bool IsGroupJid(string jid) => jid.EndsWith("@g.us", StringComparison.Ordinal);
+
+    public static long ChatIdOf(string jid) => IsGroupJid(jid) ? -IdOf(jid) : IdOf(jid);
+
+    private long ChatIdFor(string jid)
+    {
+        var id = ChatIdOf(jid);
+        _chatJids[id] = jid;
+        return id;
+    }
+
+    private long UserIdFor(string jid)
+    {
+        var id = IdOf(jid);
+        _userJids[id] = jid;
+        return id;
+    }
+
+    private string? JidOfChat(long chatId)
+    {
+        if (_chatJids.TryGetValue(chatId, out var j)) return j;
+        if (chatId > 0 && _userJids.TryGetValue(chatId, out j)) return j;
+        return null;
+    }
+
+    private string RequireJid(long chatId) =>
+        JidOfChat(chatId) ?? throw TdErrors.External("That chat isn't available.", 404);
+
+    private long MyUserId => _myJid.Length > 0 ? IdOf(_myJid) : 0;
+
+    /// <summary>Strips device suffixes so "123:4@s.whatsapp.net" and "123@s.whatsapp.net" match.</summary>
+    public static string NormalizeJid(string? jid)
+    {
+        if (string.IsNullOrEmpty(jid)) return "";
+        var at = jid.IndexOf('@');
+        if (at < 0) return jid;
+        var user = jid[..at];
+        var colon = user.IndexOf(':');
+        if (colon >= 0) user = user[..colon];
+        var dot = user.IndexOf('.');
+        if (dot >= 0 && jid.EndsWith("@s.whatsapp.net", StringComparison.Ordinal)) user = user[..dot];
+        return user + jid[at..].ToLowerInvariant();
+    }
+
+    // ---------------------------------------------------------------- lifecycle
+
+    public override Task StartAsync()
+    {
+        if (_started) throw new InvalidOperationException("Session already started.");
+        _started = true;
+        ConfigureNativeLogging(Paths);
+        Directory.CreateDirectory(Paths.AccountDirectory(Slot));
+        _bridge.EventReceived += OnBridgeEvent;
+        _bridge.Exited += OnBridgeExited;
+        Publish(new TdApi.Update.UpdateConnectionState { State = new TdApi.ConnectionState.ConnectionStateConnecting() });
+
+        // Offline-first: a previously linked account opens straight into its local history.
+        var profile = _store.Profile;
+        if (File.Exists(Paths.WhatsAppSessionFile(Slot)) && profile.Jid.Length > 0)
+        {
+            _myJid = profile.Jid;
+            PublishSelf();
+            PublishAllChats();
+            PublishAuth(new AuthSnapshot(AuthStage.Ready));
+        }
+
+        try
+        {
+            _bridge.Start(Paths.WhatsAppSessionFile(Slot));
+        }
+        catch (Exception ex) when (ex is FileNotFoundException or InvalidOperationException or System.ComponentModel.Win32Exception)
+        {
+            Log.Error("wa", "Bridge could not start", ex);
+            PublishAuth(new AuthSnapshot(AuthStage.Failed) { FailureMessage = ex.Message });
+        }
+        NetworkChange.NetworkAvailabilityChanged += OnNetworkChanged;
+        Log.Info("wa", $"WhatsApp session started for slot {Slot}");
+        return Task.CompletedTask;
+    }
+
+    private void OnNetworkChanged(object? sender, NetworkAvailabilityEventArgs e) =>
+        Publish(new TdApi.Update.UpdateConnectionState
+        {
+            State = e.IsAvailable ? new TdApi.ConnectionState.ConnectionStateConnecting() : new TdApi.ConnectionState.ConnectionStateWaitingForNetwork(),
+        });
+
+    private void OnBridgeExited(bool requested)
+    {
+        _stopped.TrySetResult();
+        if (requested || _closing) return;
+        Log.Warn("wa", "Bridge exited unexpectedly");
+        PublishAuth(new AuthSnapshot(AuthStage.Failed)
+        {
+            FailureMessage = "The WhatsApp connection stopped unexpectedly. Restart TeleSimple to reconnect; if it keeps happening, reset local data for this account and link it again.",
+        });
+    }
+
+    public override async Task CloseAsync(TimeSpan? timeout = null)
+    {
+        if (!_started || _closing) return;
+        _closing = true;
+        NetworkChange.NetworkAvailabilityChanged -= OnNetworkChanged;
+        _bridge.EventReceived -= OnBridgeEvent;
+        await _bridge.StopAsync(timeout ?? TimeSpan.FromSeconds(4)).ConfigureAwait(false);
+        _store.Dispose();
+        if (Auth.Stage != AuthStage.Closed) PublishAuth(new AuthSnapshot(AuthStage.Closed));
+        Log.Info("wa", $"WhatsApp session closed for slot {Slot}");
+    }
+
+    public override void SetOnline(bool online)
+    {
+        if (!IsReady || !_bridge.IsRunning) return;
+        _bridge.Post("presence", new JsonObject { ["available"] = online });
+    }
+
+    // ---------------------------------------------------------------- bridge events
+
+    private static string Str(JsonElement e, string name) =>
+        e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? "" : "";
+
+    private static long Num(JsonElement e, string name) =>
+        e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number ? (v.TryGetInt64(out var l) ? l : (long)v.GetDouble()) : 0;
+
+    private static double Dbl(JsonElement e, string name) =>
+        e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetDouble() : 0;
+
+    private static bool Bool(JsonElement e, string name) =>
+        e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.True;
+
+    private static string? OptStr(JsonElement e, string name)
+    {
+        var s = Str(e, name);
+        return s.Length == 0 ? null : s;
+    }
+
+    private void OnBridgeEvent(JsonElement e)
+    {
+        if (_closing) return;
+        switch (Str(e, "t"))
+        {
+            case "ready":
+                break;
+            case "qr":
+                if (!IsReady) PublishAuth(new AuthSnapshot(AuthStage.WaitOtherDeviceConfirmation) { QrLink = Str(e, "code") });
+                break;
+            case "pair_code":
+                if (!IsReady) PublishAuth(new AuthSnapshot(AuthStage.WaitCode) { PairCode = Str(e, "code") });
+                break;
+            case "pair_error":
+                Log.Warn("wa", "Pairing failed");
+                if (!IsReady) PublishAuth(new AuthSnapshot(AuthStage.WaitOtherDeviceConfirmation)
+                {
+                    QrLink = Auth.QrLink,
+                    FailureMessage = "Linking didn't complete. Try again from WhatsApp on your phone.",
+                });
+                break;
+            case "paired":
+                Log.Info("wa", "Device linked");
+                if (!IsReady) PublishAuth(new AuthSnapshot(AuthStage.Initializing));
+                break;
+            case "connected":
+                OnConnected(Str(e, "me"), Str(e, "name"));
+                break;
+            case "disconnected":
+                Publish(new TdApi.Update.UpdateConnectionState { State = new TdApi.ConnectionState.ConnectionStateConnecting() });
+                break;
+            case "logged_out":
+                _ = HandleLoggedOutAsync();
+                break;
+            case "error":
+                Log.Warn("wa", "Bridge reported an error");
+                Publish(new TdApi.Update.UpdateServiceNotification
+                {
+                    Type = "WHATSAPP",
+                    Content = new TdApi.MessageContent.MessageText { Text = new TdApi.FormattedText { Text = Str(e, "error"), Entities = [] } },
+                });
+                break;
+            case "fatal":
+                PublishAuth(new AuthSnapshot(AuthStage.Failed) { FailureMessage = Str(e, "error") });
+                break;
+            case "msg":
+                OnMessage(e, live: true);
+                break;
+            case "chat":
+                OnHistoryChat(e);
+                break;
+            case "receipt":
+                OnReceipt(e);
+                break;
+            case "typing":
+                OnTyping(e);
+                break;
+            case "presence":
+                OnPresence(e);
+                break;
+            case "pushnames":
+                if (e.TryGetProperty("names", out var names) && names.ValueKind == JsonValueKind.Array)
+                    foreach (var n in names.EnumerateArray())
+                    {
+                        var jid = NormalizeJid(Str(n, "jid"));
+                        if (jid.Length > 0 && _store.SetName(jid, Str(n, "name"))) RefreshUser(jid);
+                    }
+                break;
+            case "self_name":
+            {
+                var p = _store.Profile;
+                _store.SaveProfile(new WaProfile { Jid = p.Jid, Name = Str(e, "name"), About = p.About });
+                PublishSelf();
+                break;
+            }
+            case "pin":
+                MutateChat(Str(e, "jid"), c => c.PinnedTs = Bool(e, "pinned") ? DateTimeOffset.UtcNow.ToUnixTimeSeconds() : 0, positions: true);
+                break;
+            case "mute":
+                MutateChat(Str(e, "jid"), c => c.MuteEnd = Bool(e, "muted") ? NormalizeMuteEnd(Num(e, "until")) : 0, notifications: true);
+                break;
+            case "archive":
+                MutateChat(Str(e, "jid"), c => c.Archived = Bool(e, "archived"), positions: true);
+                break;
+            case "chat_read":
+            {
+                var jid = NormalizeJid(Str(e, "jid"));
+                if (e.TryGetProperty("read", out var r) && r.ValueKind == JsonValueKind.False)
+                    MutateChat(jid, c => c.MarkedUnread = true, unread: true);
+                else
+                    MarkReadLocally(jid);
+                break;
+            }
+            case "chat_deleted":
+                RemoveChatLocally(NormalizeJid(Str(e, "jid")));
+                break;
+            case "chat_cleared":
+                ClearChatLocally(NormalizeJid(Str(e, "jid")));
+                break;
+            case "group_changed":
+                _ = RefreshGroupAsync(NormalizeJid(Str(e, "jid")));
+                break;
+        }
+    }
+
+    private static long NormalizeMuteEnd(long raw) => raw switch
+    {
+        < 0 => -1,
+        0 => -1,                       // muted without an end: forever
+        < 100_000_000_000 => raw * 1000, // seconds
+        _ => raw,                      // milliseconds
+    };
+
+    private void OnConnected(string me, string name)
+    {
+        me = NormalizeJid(me);
+        var firstLink = _myJid.Length == 0;
+        if (me.Length > 0)
+        {
+            _myJid = me;
+            var p = _store.Profile;
+            if (p.Jid != me || (name.Length > 0 && p.Name != name))
+                _store.SaveProfile(new WaProfile { Jid = me, Name = name.Length > 0 ? name : p.Name, About = p.About });
+        }
+        PublishSelf();
+        if (firstLink) PublishAllChats();
+        Publish(new TdApi.Update.UpdateConnectionState { State = new TdApi.ConnectionState.ConnectionStateReady() });
+        if (!IsReady) PublishAuth(new AuthSnapshot(AuthStage.Ready));
+        if (!_everConnected)
+        {
+            _everConnected = true;
+            _ = RefreshAllGroupsAsync();
+        }
+    }
+
+    private async Task HandleLoggedOutAsync()
+    {
+        Log.Info("wa", "Linked device was logged out");
+        PublishAuth(new AuthSnapshot(AuthStage.LoggingOut));
+        _closing = true;
+        await _bridge.StopAsync(TimeSpan.FromSeconds(3)).ConfigureAwait(false);
+        _store.Dispose();
+        DeleteLocalData();
+        PublishAuth(new AuthSnapshot(AuthStage.Closed));
+    }
+
+    private void DeleteLocalData()
+    {
+        try
+        {
+            var db = Paths.WhatsAppSessionFile(Slot);
+            foreach (var f in new[] { db, db + "-wal", db + "-shm" })
+                if (File.Exists(f)) File.Delete(f);
+            var dir = Paths.WhatsAppDataDirectory(Slot);
+            if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Log.Warn("wa", "Could not delete local WhatsApp data after logout", ex);
+        }
+    }
+
+    // ---------------------------------------------------------------- users
+
+    private string DisplayNameOf(string jid)
+    {
+        if (jid == _myJid) return _store.Profile.Name.Length > 0 ? _store.Profile.Name : "You";
+        if (!IsGroupJid(jid) && _store.GetChat(jid) is { Name.Length: > 0 } c) return c.Name;
+        if (_store.GetName(jid) is { Length: > 0 } n) return n;
+        return PhoneOf(jid) is { } phone ? "+" + phone : "WhatsApp user";
+    }
+
+    private static string? PhoneOf(string jid)
+    {
+        if (!jid.EndsWith("@s.whatsapp.net", StringComparison.Ordinal)) return null;
+        var user = jid[..jid.IndexOf('@')];
+        return user.Length > 0 && user.All(char.IsDigit) ? user : null;
+    }
+
+    private TdApi.User BuildUser(string jid)
+    {
+        var id = UserIdFor(jid);
+        var name = DisplayNameOf(jid);
+        var known = _store.GetChat(jid) is { Name.Length: > 0 } || _store.GetName(jid) != null;
+        var status = _users.TryGetValue(id, out var old) ? old.Status : new TdApi.UserStatus.UserStatusEmpty();
+        return new TdApi.User
+        {
+            Id = id,
+            FirstName = name,
+            LastName = "",
+            PhoneNumber = PhoneOf(jid) ?? "",
+            Status = status,
+            AccentColorId = (int)(id % 7),
+            IsContact = known,
+            IsMutualContact = known,
+            HaveAccess = true,
+            Type = new TdApi.UserType.UserTypeRegular(),
+            LanguageCode = "",
+        };
+    }
+
+    /// <summary>Returns the user for a JID, publishing it the first time it's seen.</summary>
+    private long EnsureUser(string jid)
+    {
+        if (jid.Length == 0) return 0;
+        var id = UserIdFor(jid);
+        if (!_users.ContainsKey(id)) RefreshUser(jid);
+        return id;
+    }
+
+    private void RefreshUser(string jid)
+    {
+        var user = BuildUser(jid);
+        if (_users.TryGetValue(user.Id, out var old) && old.FirstName == user.FirstName && old.IsContact == user.IsContact) return;
+        _users[user.Id] = user;
+        Publish(new TdApi.Update.UpdateUser { User = user });
+        // A private chat's title follows the contact's name.
+        if (!IsGroupJid(jid) && _store.GetChat(jid) != null && old != null && old.FirstName != user.FirstName)
+            Publish(new TdApi.Update.UpdateChatTitle { ChatId = ChatIdFor(jid), Title = TitleOf(jid) });
+    }
+
+    private void PublishSelf()
+    {
+        if (_myJid.Length == 0) return;
+        var id = UserIdFor(_myJid);
+        _users.TryRemove(id, out _);
+        RefreshUser(_myJid);
+        Publish(new TdApi.Update.UpdateOption { Name = "my_id", Value = new TdApi.OptionValue.OptionValueInteger { Value = id } });
+    }
+
+    private void OnPresence(JsonElement e)
+    {
+        var jid = NormalizeJid(Str(e, "jid"));
+        if (jid.Length == 0) return;
+        var id = EnsureUser(jid);
+        TdApi.UserStatus status = Str(e, "status") == "available"
+            ? new TdApi.UserStatus.UserStatusOnline { Expires = (int)DateTimeOffset.UtcNow.AddMinutes(5).ToUnixTimeSeconds() }
+            : Num(e, "last_seen") is var seen and > 0
+                ? new TdApi.UserStatus.UserStatusOffline { WasOnline = (int)seen }
+                : new TdApi.UserStatus.UserStatusRecently();
+        if (_users.TryGetValue(id, out var u)) u.Status = status;
+        Publish(new TdApi.Update.UpdateUserStatus { UserId = id, Status = status });
+    }
+
+    private void OnTyping(JsonElement e)
+    {
+        var chatJid = NormalizeJid(Str(e, "chat"));
+        var sender = NormalizeJid(Str(e, "sender"));
+        if (chatJid.Length == 0 || _store.GetChat(chatJid) == null) return;
+        if (sender.Length == 0) sender = chatJid;
+        if (sender == _myJid) return;
+        var state = Str(e, "state");
+        TdApi.ChatAction action = state.Contains("record", StringComparison.Ordinal) || state.Contains("audio", StringComparison.Ordinal)
+            ? new TdApi.ChatAction.ChatActionRecordingVoiceNote()
+            : state.Contains("compos", StringComparison.Ordinal) || state.Contains("typ", StringComparison.Ordinal)
+                ? new TdApi.ChatAction.ChatActionTyping()
+                : new TdApi.ChatAction.ChatActionCancel();
+        Publish(new TdApi.Update.UpdateChatAction
+        {
+            ChatId = ChatIdFor(chatJid),
+            SenderId = new TdApi.MessageSender.MessageSenderUser { UserId = EnsureUser(sender) },
+            Action = action,
+        });
+    }
+
+    // ---------------------------------------------------------------- groups
+
+    private async Task RefreshAllGroupsAsync()
+    {
+        try
+        {
+            var r = await _bridge.CallAsync("groups", timeout: TimeSpan.FromSeconds(90)).ConfigureAwait(false);
+            if (r.ValueKind == JsonValueKind.Object && r.TryGetProperty("groups", out var list) && list.ValueKind == JsonValueKind.Array)
+                foreach (var g in list.EnumerateArray()) ApplyGroup(g);
+        }
+        catch (WaBridgeException ex)
+        {
+            Log.Warn("wa", $"Could not load group list: {ex.Message}");
+        }
+    }
+
+    private async Task RefreshGroupAsync(string jid)
+    {
+        if (jid.Length == 0) return;
+        try
+        {
+            var g = await _bridge.CallAsync("group_info", new JsonObject { ["jid"] = jid }).ConfigureAwait(false);
+            ApplyGroup(g);
+        }
+        catch (WaBridgeException ex)
+        {
+            Log.Debug("wa", $"group_info failed: {ex.Message}");
+        }
+    }
+
+    private void ApplyGroup(JsonElement g)
+    {
+        var jid = NormalizeJid(Str(g, "jid"));
+        if (jid.Length == 0) return;
+        var participants = new List<(string, bool)>();
+        if (g.TryGetProperty("participants", out var ps) && ps.ValueKind == JsonValueKind.Array)
+            foreach (var p in ps.EnumerateArray())
+            {
+                var pj = NormalizeJid(Str(p, "jid"));
+                if (pj.Length == 0) continue;
+                participants.Add((pj, Bool(p, "admin")));
+                var pn = NormalizeJid(Str(p, "pn"));
+                // LID participants: remember the phone-number name under the LID too.
+                if (pn.Length > 0 && pn != pj && _store.GetName(pj) == null && _store.GetName(pn) is { } pnName) _store.SetName(pj, pnName);
+            }
+        _groupParticipants[jid] = participants;
+        _groupMembers[jid] = participants.Count;
+        var subject = Str(g, "subject");
+        var description = Str(g, "description");
+        var c = _store.GetOrAddChat(jid, out var created);
+        var titleChanged = subject.Length > 0 && c.Name != subject;
+        lock (_store.Gate)
+        {
+            if (subject.Length > 0) c.Name = subject;
+            c.Description = description;
+        }
+        _store.MarkChatsDirty();
+        if (created) PublishChat(c);
+        else
+        {
+            PublishBasicGroup(jid, c);
+            if (titleChanged) Publish(new TdApi.Update.UpdateChatTitle { ChatId = ChatIdFor(jid), Title = TitleOf(jid) });
+        }
+    }
+
+    private void PublishBasicGroup(string jid, WaChat c)
+    {
+        var me = _myJid.Length > 0 && _groupParticipants.TryGetValue(jid, out var list) ? list.FirstOrDefault(p => p.Jid == _myJid) : default;
+        Publish(new TdApi.Update.UpdateBasicGroup
+        {
+            BasicGroup = new TdApi.BasicGroup
+            {
+                Id = IdOf(jid),
+                MemberCount = _groupMembers.GetValueOrDefault(jid),
+                Status = me.Admin ? new TdApi.ChatMemberStatus.ChatMemberStatusAdministrator { Rights = new TdApi.ChatAdministratorRights(), CanBeEdited = false }
+                    : new TdApi.ChatMemberStatus.ChatMemberStatusMember(),
+                IsActive = true,
+                UpgradedToSupergroupId = 0,
+            },
+        });
+    }
+}

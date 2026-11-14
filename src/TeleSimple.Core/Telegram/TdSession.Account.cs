@@ -4,7 +4,7 @@ namespace TeleSimple.Core.Telegram;
 
 public enum PrivacyLevel { Everybody, Contacts, Nobody }
 
-public sealed partial class TdSession
+public partial class TdSession
 {
     public Task<TdApi.User> GetMeAsync() => SendAsync(new TdApi.GetMe());
 

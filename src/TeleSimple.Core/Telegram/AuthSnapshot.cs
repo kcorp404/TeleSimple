@@ -32,6 +32,8 @@ public sealed record AuthSnapshot(AuthStage Stage)
     public bool HasRecoveryEmail { get; init; }
     public string? RecoveryEmailPattern { get; init; }
     public string? QrLink { get; init; }
+    /// <summary>WhatsApp "link with phone number" code to type on the phone.</summary>
+    public string? PairCode { get; init; }
     public string? TermsOfService { get; init; }
     public string? EmailPattern { get; init; }
     public string? FailureMessage { get; init; }

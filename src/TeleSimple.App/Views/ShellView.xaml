@@ -298,7 +298,7 @@
             <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="{Binding HasMainContent, Converter={StaticResource NotVis}}">
                 <Image Source="/Assets/Logo.png" Width="44" Height="44" Opacity="0.85" RenderOptions.BitmapScalingMode="HighQuality" />
                 <TextBlock Text="Select a chat to start messaging" Style="{StaticResource Text.Muted}" Margin="0,16,0,0" HorizontalAlignment="Center" />
-                <TextBlock Style="{StaticResource Text.Caption}" Margin="0,6,0,0" HorizontalAlignment="Center" Text="Ctrl+K to search · Ctrl+0 for Saved Messages" />
+                <TextBlock Style="{StaticResource Text.Caption}" Margin="0,6,0,0" HorizontalAlignment="Center" Text="{Binding EmptyHint}" />
             </StackPanel>
             <ContentControl Content="{Binding ActiveChat}" Focusable="False" />
             <ContentControl Content="{Binding Settings}" Focusable="False" />

@@ -1,0 +1,77 @@
+<UserControl x:Class="TeleSimple.Views.PlatformChoiceView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ui="clr-namespace:TeleSimple.Controls"
+             Background="{DynamicResource Bg.App}">
+    <UserControl.Resources>
+        <Style x:Key="Choice" TargetType="Button" BasedOn="{StaticResource Btn.Base}">
+            <Setter Property="Background" Value="{DynamicResource Bg.Surface}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource Border.Subtle}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="ui:Ext.CornerRadius" Value="12" />
+            <Setter Property="Padding" Value="18,16" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="HorizontalAlignment" Value="Stretch" />
+        </Style>
+    </UserControl.Resources>
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <Grid MinHeight="560">
+            <StackPanel Width="420" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,40">
+                <Image Source="/Assets/Logo.png" Width="52" Height="52" HorizontalAlignment="Left" RenderOptions.BitmapScalingMode="HighQuality" />
+                <TextBlock Text="{Binding Heading}" Style="{StaticResource Text.Display}" Margin="0,22,0,8" />
+                <TextBlock Text="{Binding Intro}" Style="{StaticResource Text.Muted}" TextWrapping="Wrap" TextTrimming="None" LineHeight="21" />
+
+                <Button Style="{StaticResource Choice}" Margin="0,24,0,0" Command="{Binding ChooseTelegramCommand}" AutomationProperties.Name="Telegram account">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <Border Width="40" Height="40" CornerRadius="20" Background="#2AABEE" VerticalAlignment="Top">
+                            <TextBlock Text="&#xE724;" Style="{StaticResource Icon}" FontSize="17" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="-2,0,0,0" />
+                        </Border>
+                        <StackPanel Grid.Column="1" Margin="14,0,8,0">
+                            <TextBlock Text="Telegram" Style="{StaticResource Text.Base}" FontWeight="SemiBold" FontSize="15" />
+                            <TextBlock Style="{StaticResource Text.Caption}" TextWrapping="Wrap" TextTrimming="None" Margin="0,3,0,0" LineHeight="18"
+                                       Text="Full client on Telegram's open TDLib. Uses your own free API credentials from my.telegram.org." />
+                        </StackPanel>
+                        <TextBlock Grid.Column="2" Text="&#xE76C;" Style="{StaticResource Icon}" FontSize="12" Foreground="{DynamicResource Text.Tertiary}" VerticalAlignment="Center" />
+                    </Grid>
+                </Button>
+
+                <Button Style="{StaticResource Choice}" Margin="0,10,0,0" Command="{Binding ChooseWhatsAppCommand}" AutomationProperties.Name="WhatsApp account"
+                        IsEnabled="{Binding WhatsAppAvailable}">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <Border Width="40" Height="40" CornerRadius="20" Background="#25D366" VerticalAlignment="Top">
+                            <TextBlock Text="&#xE8BD;" Style="{StaticResource Icon}" FontSize="17" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <StackPanel Grid.Column="1" Margin="14,0,8,0">
+                            <TextBlock Text="WhatsApp" Style="{StaticResource Text.Base}" FontWeight="SemiBold" FontSize="15" />
+                            <TextBlock Style="{StaticResource Text.Caption}" TextWrapping="Wrap" TextTrimming="None" Margin="0,3,0,0" LineHeight="18"
+                                       Text="Links to your phone as a companion device, like WhatsApp Web. Your phone stays the main device." />
+                            <TextBlock Style="{StaticResource Text.Caption}" TextWrapping="Wrap" TextTrimming="None" Margin="0,6,0,0" LineHeight="18"
+                                       Foreground="{DynamicResource Text.Tertiary}" Text="{Binding WhatsAppNote}" />
+                        </StackPanel>
+                        <TextBlock Grid.Column="2" Text="&#xE76C;" Style="{StaticResource Icon}" FontSize="12" Foreground="{DynamicResource Text.Tertiary}" VerticalAlignment="Center" />
+                    </Grid>
+                </Button>
+
+                <TextBlock Text="{Binding Error}" Foreground="{DynamicResource Danger}" TextWrapping="Wrap" Margin="0,12,0,0"
+                           Visibility="{Binding Error, Converter={StaticResource Vis}}" />
+                <ProgressBar IsIndeterminate="True" Margin="0,14,0,0" Visibility="{Binding Busy, Converter={StaticResource Vis}, ConverterParameter=hidden}" />
+
+                <Button Style="{StaticResource Btn.Ghost}" Content="Cancel" HorizontalAlignment="Left" Margin="0,8,0,0" Command="{Binding CancelCommand}"
+                        Visibility="{Binding IsAdditional, Converter={StaticResource Vis}}" />
+
+                <TextBlock Style="{StaticResource Text.Caption}" TextWrapping="Wrap" Margin="0,24,0,0" LineHeight="18"
+                           Text="Each account keeps its own chats, settings and local data. You can add up to four and switch between them from the account button. TeleSimple has no servers, analytics or telemetry; it isn't affiliated with Telegram or WhatsApp." />
+            </StackPanel>
+        </Grid>
+    </ScrollViewer>
+</UserControl>

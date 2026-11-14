@@ -18,15 +18,17 @@ public sealed record ClientInfo(string ApplicationVersion, string DeviceModel, s
 /// <summary>
 /// One TDLib client bound to one account slot. Owns the authorization state machine and the
 /// <see cref="TdCache"/>; feature APIs live in the partial files next to this one.
+/// Other networks (WhatsApp) derive from this class and answer the same TDLib functions from
+/// their own engine, so the UI works unchanged against either.
 /// </summary>
-public sealed partial class TdSession : IAsyncDisposable
+public partial class TdSession : IAsyncDisposable
 {
     private static readonly object GlobalInitGate = new();
     private static bool _globalInitDone;
 
     private readonly AppPaths _paths;
-    private readonly ApiCredentials _credentials;
-    private readonly ClientInfo _info;
+    private readonly ApiCredentials? _credentials;
+    private readonly ClientInfo? _info;
     private readonly bool _useTestDc;
     private TdClient? _client;
     private int _parametersSent;
@@ -36,7 +38,10 @@ public sealed partial class TdSession : IAsyncDisposable
     public TdCache Cache { get; } = new();
     public AuthSnapshot Auth { get; private set; } = new(AuthStage.Initializing);
     public bool IsReady => Auth.Stage == AuthStage.Ready;
-    public bool IsRunning => _client != null && Auth.Stage is not (AuthStage.Closed or AuthStage.Failed);
+    public virtual bool IsRunning => _client != null && Auth.Stage is not (AuthStage.Closed or AuthStage.Failed);
+    public virtual Accounts.Platform Platform => Accounts.Platform.Telegram;
+    public bool IsWhatsApp => Platform == Accounts.Platform.WhatsApp;
+    protected AppPaths Paths => _paths;
 
     /// <summary>Raised on the TDLib thread whenever the authorization stage changes.</summary>
     public event Action<AuthSnapshot>? AuthChanged;
@@ -50,6 +55,50 @@ public sealed partial class TdSession : IAsyncDisposable
         _credentials = credentials;
         _info = info;
         _useTestDc = useTestDc;
+    }
+
+    /// <summary>Constructor for sessions backed by another engine (no TDLib client is created).</summary>
+    protected TdSession(AppPaths paths, int slot)
+    {
+        _paths = paths;
+        Slot = slot;
+    }
+
+    /// <summary>Publishes an authorization stage from a derived engine.</summary>
+    protected void PublishAuth(AuthSnapshot snapshot)
+    {
+        if (snapshot == Auth) return;
+        Auth = snapshot;
+        Log.Info("auth", $"Authorization stage: {snapshot.Stage}");
+        if (snapshot.Stage == AuthStage.Closed) _closed.TrySetResult();
+        AuthChanged?.Invoke(snapshot);
+    }
+
+    /// <summary>Applies an update produced by a derived engine exactly like a TDLib update.</summary>
+    protected void Publish(TdApi.Update update)
+    {
+        Cache.Handle(update);
+        try { UpdateApplied?.Invoke(update); } catch (Exception ex) { Log.Error("td", "UpdateApplied handler failed", ex); }
+    }
+
+    private static TdClient? _executor;
+
+    /// <summary>
+    /// A TDLib client used only for its synchronous, offline functions (markdown parsing), for
+    /// sessions that don't run TDLib themselves. It never receives parameters or connects.
+    /// </summary>
+    protected static TdClient? Executor
+    {
+        get
+        {
+            lock (GlobalInitGate)
+            {
+                if (_executor != null) return _executor;
+                try { _executor = new TdClient(); }
+                catch (Exception ex) { Log.Warn("td", "Offline TDLib executor unavailable", ex); }
+                return _executor;
+            }
+        }
     }
 
     /// <summary>Configures TDLib's own logging once per process: errors only, to a size-capped file.</summary>
@@ -72,7 +121,7 @@ public sealed partial class TdSession : IAsyncDisposable
         }
     }
 
-    public Task StartAsync()
+    public virtual Task StartAsync()
     {
         if (_client != null) throw new InvalidOperationException("Session already started.");
         ConfigureNativeLogging(_paths);
@@ -99,7 +148,7 @@ public sealed partial class TdSession : IAsyncDisposable
     }
 
     /// <summary>Executes a TDLib function; failures surface as <see cref="TdRequestException"/>.</summary>
-    public async Task<T> SendAsync<T>(TdApi.Function<T> function) where T : TdApi.Object
+    public virtual async Task<T> SendAsync<T>(TdApi.Function<T> function) where T : TdApi.Object
     {
         var client = _client ?? throw new InvalidOperationException("The Telegram session is not running.");
         try
@@ -153,6 +202,8 @@ public sealed partial class TdSession : IAsyncDisposable
         try
         {
             var key = SecretStore.GetOrCreateKey(_paths.AccountKeyFile(Slot));
+            var info = _info!;
+            var credentials = _credentials!;
             await SendAsync(new TdApi.SetTdlibParameters
             {
                 UseTestDc = _useTestDc,
@@ -163,12 +214,12 @@ public sealed partial class TdSession : IAsyncDisposable
                 UseChatInfoDatabase = true,
                 UseMessageDatabase = true,
                 UseSecretChats = true,
-                ApiId = _credentials.ApiId,
-                ApiHash = _credentials.ApiHash,
-                SystemLanguageCode = _info.LanguageCode,
-                DeviceModel = _info.DeviceModel,
-                SystemVersion = _info.SystemVersion,
-                ApplicationVersion = _info.ApplicationVersion,
+                ApiId = credentials.ApiId,
+                ApiHash = credentials.ApiHash,
+                SystemLanguageCode = info.LanguageCode,
+                DeviceModel = info.DeviceModel,
+                SystemVersion = info.SystemVersion,
+                ApplicationVersion = info.ApplicationVersion,
             }).ConfigureAwait(false);
         }
         catch (TdRequestException ex)
@@ -209,13 +260,13 @@ public sealed partial class TdSession : IAsyncDisposable
     }
 
     /// <summary>Marks the account online/offline (driven by window activation).</summary>
-    public void SetOnline(bool online)
+    public virtual void SetOnline(bool online)
     {
         if (!IsReady) return;
         Post(new TdApi.SetOption { Name = "online", Value = new TdApi.OptionValue.OptionValueBoolean { Value = online } });
     }
 
-    public async Task CloseAsync(TimeSpan? timeout = null)
+    public virtual async Task CloseAsync(TimeSpan? timeout = null)
     {
         var client = _client;
         if (client == null) return;

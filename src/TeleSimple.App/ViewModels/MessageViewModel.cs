@@ -434,7 +434,7 @@ public sealed partial class MessageViewModel : TimelineItem
                 break;
             default:
                 Kind = MessageKind.Unsupported;
-                UnsupportedText = $"{MessagePreview.Summary(m.Content)} — this message type isn't supported in TeleSimple yet. Open it in an official Telegram app to view it.";
+                UnsupportedText = $"{MessagePreview.Summary(m.Content)} — this message type isn't supported in TeleSimple yet. Open it in the official {(_session.IsWhatsApp ? "WhatsApp" : "Telegram")} app to view it.";
                 break;
         }
     }

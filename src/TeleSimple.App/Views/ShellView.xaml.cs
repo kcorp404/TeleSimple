@@ -181,13 +181,13 @@ public partial class ShellView : UserControl
             menu.Items.Add(folders);
         }
         menu.Items.Add(new Separator());
-        if (kind is ChatKind.Private or ChatKind.Bot)
+        if (kind is ChatKind.Private or ChatKind.Bot && !session.IsWhatsApp)
         {
             var blocked = chat.BlockList is TdLib.TdApi.BlockList.BlockListMain;
             menu.Items.Add(Item(blocked ? "Unblock user" : "Block user", Glyph.Block, () => _vm.SetBlockedAsync(item.ChatId, !blocked)));
         }
         if (kind is not ChatKind.Channel) menu.Items.Add(Item("Clear history", Glyph.Delete, () => _vm.ClearHistoryAsync(item.ChatId)));
-        var leaveText = kind switch { ChatKind.Channel => "Leave channel", ChatKind.BasicGroup or ChatKind.Supergroup => "Leave group", _ => "Delete chat" };
+        var leaveText = session.IsWhatsApp ? "Delete chat" : kind switch { ChatKind.Channel => "Leave channel", ChatKind.BasicGroup or ChatKind.Supergroup => "Leave group", _ => "Delete chat" };
         var leave = Item(leaveText, Glyph.Delete, () => _vm.DeleteChatAsync(item.ChatId));
         leave.Style = (Style)FindResource("MenuItem.Danger");
         menu.Items.Add(leave);
@@ -302,9 +302,17 @@ public partial class ShellView : UserControl
         if (_vm == null) return;
         var menu = new ContextMenu { PlacementTarget = ComposeButton, Placement = PlacementMode.Bottom };
         menu.Items.Add(Item("New message", Glyph.Edit, () => _vm.NewMessageCommand.Execute(null)));
-        menu.Items.Add(Item("New group", Glyph.People, () => _vm.NewGroupCommand.Execute(null)));
-        menu.Items.Add(Item("New channel", Glyph.Megaphone, () => _vm.NewChannelCommand.Execute(null)));
-        menu.Items.Add(Item("New secret chat", Glyph.Lock, () => _vm.NewSecretChatCommand.Execute(null)));
+        if (_vm.IsWhatsApp)
+        {
+            // Groups are created on the phone; WhatsApp has no channels or secret chats (all chats are end-to-end encrypted).
+            menu.Items.Add(Item("Message a phone number", Glyph.Phone, () => _vm.MessageNumberCommand.Execute(null)));
+        }
+        else
+        {
+            menu.Items.Add(Item("New group", Glyph.People, () => _vm.NewGroupCommand.Execute(null)));
+            menu.Items.Add(Item("New channel", Glyph.Megaphone, () => _vm.NewChannelCommand.Execute(null)));
+            menu.Items.Add(Item("New secret chat", Glyph.Lock, () => _vm.NewSecretChatCommand.Execute(null)));
+        }
         menu.IsOpen = true;
     }
 
@@ -315,13 +323,22 @@ public partial class ShellView : UserControl
         var menu = new ContextMenu { PlacementTarget = AccountButton, Placement = PlacementMode.Right };
         foreach (var a in _vm.Accounts)
         {
-            var mi = Item(a.Name, Glyph.Contact, () => _vm.SwitchAccountCommand.Execute(a));
+            // The network is shown quietly on the right, like a shortcut hint.
+            var mi = Item(a.Name, Glyph.Contact, () => _vm.SwitchAccountCommand.Execute(a), a.PlatformName);
             mi.IsChecked = a.IsActive;
             menu.Items.Add(mi);
         }
         menu.Items.Add(Item("Add account", Glyph.Add, () => _vm.AddAccountCommand.Execute(null)));
         menu.Items.Add(new Separator());
-        menu.Items.Add(Item("Saved Messages", Glyph.Bookmark, () => _vm.OpenSavedMessagesAsync()));
+        var saved = Item(_vm.SavedTitle, null, () => _vm.OpenSavedMessagesAsync(), "Ctrl+0");
+        saved.Icon = new System.Windows.Shapes.Path
+        {
+            Data = Geometry.Parse(Glyph.BookmarkPath), Stretch = Stretch.Uniform, Width = 11, Height = 13,
+            HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center,
+        };
+        ((System.Windows.Shapes.Path)saved.Icon).SetResourceReference(System.Windows.Shapes.Shape.StrokeProperty, "Text.Secondary");
+        ((System.Windows.Shapes.Path)saved.Icon).StrokeThickness = 1.4;
+        menu.Items.Add(saved);
         menu.Items.Add(Item("Settings", Glyph.Settings, () => _vm.OpenSettings(), "Ctrl+,"));
         menu.IsOpen = true;
     }

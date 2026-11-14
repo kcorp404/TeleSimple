@@ -612,6 +612,7 @@
                             </Grid.ColumnDefinitions>
                             <TextBlock x:Name="IconText" Text="{TemplateBinding Tag}" FontFamily="{StaticResource IconFont}" FontSize="14"
                                        Foreground="{DynamicResource Text.Secondary}" VerticalAlignment="Center" HorizontalAlignment="Left" />
+                            <ContentPresenter x:Name="IconHost" ContentSource="Icon" VerticalAlignment="Center" HorizontalAlignment="Left" Margin="1,0,0,0" />
                             <TextBlock x:Name="Check" Text="&#xE73E;" FontFamily="{StaticResource IconFont}" FontSize="12" Visibility="Collapsed"
                                        Foreground="{DynamicResource Accent}" VerticalAlignment="Center" />
                             <ContentPresenter Grid.Column="1" ContentSource="Header" VerticalAlignment="Center" RecognizesAccessKey="True" />
@@ -639,6 +640,7 @@
                         <Trigger Property="IsChecked" Value="True">
                             <Setter TargetName="Check" Property="Visibility" Value="Visible" />
                             <Setter TargetName="IconText" Property="Visibility" Value="Collapsed" />
+                            <Setter TargetName="IconHost" Property="Visibility" Value="Collapsed" />
                         </Trigger>
                         <Trigger Property="IsEnabled" Value="False">
                             <Setter Property="Opacity" Value="0.45" />

@@ -23,16 +23,18 @@ public sealed partial class LoadingViewModel : ObservableObject
     [ObservableProperty] private string _message = "Starting TeleSimple…";
 }
 
-public sealed partial class FailureViewModel(string message) : ObservableObject
+public sealed partial class FailureViewModel(string message, bool isWhatsApp = false) : ObservableObject
 {
     public string Message { get; } = message;
+    public bool ShowCredentials { get; } = !isWhatsApp;
 
     [RelayCommand]
     private async Task ResetLocalData()
     {
-        if (!Dialogs.Confirm("Reset local data?",
-                "This deletes TeleSimple's local copy of this account (cached messages and media) on this PC. Your Telegram account and cloud chats are not affected; you will need to sign in again.",
-                "Reset", danger: true)) return;
+        var body = ShowCredentials
+            ? "This deletes TeleSimple's local copy of this account (cached messages and media) on this PC. Your Telegram account and cloud chats are not affected; you will need to sign in again."
+            : "This unlinks TeleSimple on this PC and deletes its local WhatsApp history and media. Chats on your phone are not affected; you will need to link this PC again.";
+        if (!Dialogs.Confirm("Reset local data?", body, "Reset", danger: true)) return;
         await AppHost.Current.ResetLocalDataAsync();
     }
 
@@ -48,6 +50,11 @@ public sealed partial class MainViewModel : ObservableObject
     [ObservableProperty] private object? _content = new LoadingViewModel();
     [ObservableProperty] private string _connectionText = "";
     [ObservableProperty] private bool _isConnectionWarning;
+    [ObservableProperty] private string _platformChip = "Unofficial · Beta";
+    [ObservableProperty] private string _platformChipTip = TelegramChipTip;
+
+    private const string TelegramChipTip = "TeleSimple is an unofficial client built on Telegram's open TDLib. It is not made or endorsed by Telegram.";
+    private const string WhatsAppChipTip = "This account uses WhatsApp through the open-source whatsapp-rust library. WhatsApp doesn't support third-party clients and its Terms of Service don't allow them, so use it at your own risk.";
     public ObservableCollection<ToastItem> Toasts { get; } = [];
 
     private AuthViewModel? _auth;
@@ -102,6 +109,25 @@ public sealed partial class MainViewModel : ObservableObject
 
     public void ShowSetup(bool allowCancel = false) => Content = new SetupViewModel(allowCancel);
 
+    /// <summary>Opens the add-account wizard (account type first) over the current account.</summary>
+    public void ShowAddAccount() => Content = new PlatformChoiceViewModel(isAdditional: true);
+
+    /// <summary>Returns from a wizard page to whatever the running session should show.</summary>
+    public void RestoreSession()
+    {
+        var session = AppHost.Current.Session;
+        if (session == null) { Content = new PlatformChoiceViewModel(isAdditional: false); return; }
+        if (session.Auth.Stage == AuthStage.Ready && _shell != null) { Content = _shell; return; }
+        OnAuthChanged(session.Auth);
+    }
+
+    private void UpdateChip(TdSession? session)
+    {
+        var wa = session?.IsWhatsApp == true;
+        PlatformChip = wa ? "WhatsApp · Use at your own risk" : "Unofficial · Beta";
+        PlatformChipTip = wa ? WhatsAppChipTip : TelegramChipTip;
+    }
+
     private void OnSessionChanged(TdSession? session)
     {
         if (_session != null) _session.Cache.ConnectionStateChanged -= OnConnectionState;
@@ -109,6 +135,7 @@ public sealed partial class MainViewModel : ObservableObject
         _shell = null;
         _auth = null;
         _session = session;
+        UpdateChip(session);
         if (session != null)
         {
             session.Cache.ConnectionStateChanged += OnConnectionState;
@@ -131,9 +158,15 @@ public sealed partial class MainViewModel : ObservableObject
     private void OnAuthChanged(AuthSnapshot snapshot)
     {
         var session = AppHost.Current.Session;
-        if (snapshot.Stage == AuthStage.Initializing && snapshot.FailureMessage == "credentials")
+        if (snapshot.Stage == AuthStage.Initializing && snapshot.FailureMessage == AppHost.NeedsCredentials)
         {
-            ShowSetup();
+            ShowSetup(allowCancel: true);
+            return;
+        }
+        if (snapshot.Stage == AuthStage.Initializing && snapshot.FailureMessage == AppHost.NeedsPlatform)
+        {
+            UpdateChip(null);
+            Content = new PlatformChoiceViewModel(isAdditional: false);
             return;
         }
         switch (snapshot.Stage)
@@ -148,7 +181,7 @@ public sealed partial class MainViewModel : ObservableObject
                 Content = _shell;
                 break;
             case AuthStage.Failed:
-                Content = new FailureViewModel(snapshot.FailureMessage ?? "TeleSimple could not start the Telegram engine.");
+                Content = new FailureViewModel(snapshot.FailureMessage ?? (session?.IsWhatsApp == true ? "TeleSimple could not start WhatsApp." : "TeleSimple could not start the Telegram engine."), session?.IsWhatsApp == true);
                 break;
             case AuthStage.LoggingOut:
             case AuthStage.Closing:

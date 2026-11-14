@@ -48,6 +48,8 @@ public sealed class TdCache
     private volatile TdApi.ChatFolderInfo[] _folders = [];
 
     public TdApi.ConnectionState ConnectionState { get; private set; } = new TdApi.ConnectionState.ConnectionStateConnecting();
+    /// <summary>Set by WhatsApp sessions so display helpers can use WhatsApp's wording.</summary>
+    public bool IsWhatsApp { get; set; }
     public long MyUserId => GetOptionInteger("my_id");
     public int MainListFolderPosition { get; private set; }
 

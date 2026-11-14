@@ -29,7 +29,8 @@ public static class ChatInfo
     };
 
     public static string Title(TdApi.Chat chat, TdCache cache) =>
-        KindOf(chat, cache) == ChatKind.SavedMessages ? "Saved Messages" : string.IsNullOrWhiteSpace(chat.Title) ? "Deleted Account" : chat.Title;
+        KindOf(chat, cache) == ChatKind.SavedMessages ? (cache.IsWhatsApp ? "Message yourself" : "Saved Messages")
+        : string.IsNullOrWhiteSpace(chat.Title) ? "Deleted Account" : chat.Title;
 
     public static string UserName(TdApi.User? user)
     {
@@ -146,11 +147,17 @@ public static class ChatInfo
     {
         switch (KindOf(chat, cache))
         {
-            case ChatKind.SavedMessages: return "Your cloud storage";
+            case ChatKind.SavedMessages: return cache.IsWhatsApp ? "Notes to yourself" : "Your cloud storage";
             case ChatKind.Bot: return "bot";
             case ChatKind.Private:
             case ChatKind.Secret:
-                return UserStatusText(cache.GetUser(PrivateUserId(chat)), now);
+            {
+                var user = cache.GetUser(PrivateUserId(chat));
+                // WhatsApp only reveals presence after subscribing, and many people hide it: show the number instead.
+                if (cache.IsWhatsApp && user?.Status is null or TdApi.UserStatus.UserStatusEmpty)
+                    return user?.PhoneNumber is { Length: > 0 } ph && !chat.Title.Contains(ph, StringComparison.Ordinal) ? "+" + ph : "";
+                return UserStatusText(user, now);
+            }
             case ChatKind.BasicGroup:
             {
                 var g = chat.Type is TdApi.ChatType.ChatTypeBasicGroup b ? cache.GetBasicGroup(b.BasicGroupId) : null;

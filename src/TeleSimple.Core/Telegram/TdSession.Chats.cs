@@ -2,7 +2,7 @@ using TdLib;
 
 namespace TeleSimple.Core.Telegram;
 
-public sealed partial class TdSession
+public partial class TdSession
 {
     /// <summary>Asks TDLib to load more chats into a list. Returns false once the list is complete.</summary>
     public async Task<bool> LoadChatsAsync(string listKey, int limit = 100)
@@ -99,6 +99,12 @@ public sealed partial class TdSession
     public async Task DeleteOrLeaveChatAsync(long chatId, bool forEveryone)
     {
         var chat = Cache.GetChat(chatId) ?? throw new InvalidOperationException("Unknown chat");
+        if (IsWhatsApp)
+        {
+            // Linked devices can't leave groups for the phone; the chat is removed from this PC only.
+            await SendAsync(new TdApi.DeleteChatHistory { ChatId = chatId, RemoveFromChatList = true, Revoke = false }).ConfigureAwait(false);
+            return;
+        }
         switch (chat.Type)
         {
             case TdApi.ChatType.ChatTypePrivate:

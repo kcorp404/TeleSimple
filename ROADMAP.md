@@ -17,6 +17,12 @@
 7. UI automation tests (FlaUI) for the signed-in shell.
 8. Localisation framework (strings are already centralised in views).
 
+## WhatsApp (unofficial)
+
+- Run the WhatsApp path against a real account and fix what that turns up.
+- Contact names from WhatsApp's app-state sync, profile photos, forwarding, group creation.
+- Merge LID and phone-number JIDs for the same person.
+
 ## Later
 - Calls (tgcalls) — large dependency; evaluate separately.
 - Chat folder editor, archive settings, auto-delete timers, admin rights editor.

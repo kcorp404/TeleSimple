@@ -6,7 +6,7 @@ public enum MediaFilter { All, Photos, Videos, PhotosAndVideos, Files, Links, Mu
 
 public sealed record GlobalSearchResult(IReadOnlyList<long> Chats, IReadOnlyList<long> PublicChats, IReadOnlyList<long> Contacts, IReadOnlyList<TdApi.Message> Messages, string NextOffset);
 
-public sealed partial class TdSession
+public partial class TdSession
 {
     public static TdApi.SearchMessagesFilter ToTdFilter(MediaFilter f) => f switch
     {

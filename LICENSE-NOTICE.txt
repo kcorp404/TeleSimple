@@ -1,14 +1,21 @@
-TeleSimple — unofficial Telegram client for Windows (beta)
+TeleSimple — unofficial Telegram and WhatsApp client for Windows (beta)
 
-TeleSimple is an independent application. It is NOT made, endorsed or supported by Telegram.
-"Telegram" is a trademark of Telegram FZ-LLC.
+TeleSimple is an independent application. It is NOT made, endorsed or supported by Telegram,
+WhatsApp or Meta. "Telegram" is a trademark of Telegram FZ-LLC; "WhatsApp" is a trademark of
+WhatsApp LLC.
+
+WhatsApp accounts are supported through whatsapp-rust, an unofficial open-source implementation
+of the WhatsApp Web multi-device protocol. WhatsApp's Terms of Service do not permit third-party
+clients and accounts using them may be restricted. Use WhatsApp in TeleSimple at your own risk.
 
 TeleSimple connects to Telegram using TDLib, Telegram's official open-source client library, and
 your own Telegram API credentials. It contains no telemetry or analytics and does not contact any
-server other than Telegram's.
+server other than Telegram's (and WhatsApp's, for WhatsApp accounts).
 
-Encryption: cloud chats are protected by Telegram's client–server encryption (MTProto) and are
-stored on Telegram's servers. Only Secret Chats are end-to-end encrypted.
+Encryption: Telegram cloud chats are protected by Telegram's client–server encryption (MTProto)
+and are stored on Telegram's servers; only Secret Chats are end-to-end encrypted. WhatsApp
+messages are end-to-end encrypted by WhatsApp (Signal protocol); TeleSimple stores the WhatsApp
+history it shows locally, in that account's data folder.
 
 This is beta software provided "as is", without warranty of any kind. Use it at your own risk.
 
@@ -26,3 +33,6 @@ Third-party components
 - QRCoder — MIT — https://github.com/codebude/QRCoder
 - .NET runtime and WPF — MIT
 - Microsoft Visual C++ runtime — redistributed under the Microsoft Visual Studio redistribution terms
+- whatsapp-rust, wacore, waproto, whatsapp-rust-sqlite-storage — MIT — https://github.com/oxidezap/whatsapp-rust
+  (telesimple-wa.exe also statically links the Rust crates listed by `cargo tree` in native/wa-bridge,
+  under MIT / Apache-2.0 / BSD-style licences, including tokio, serde, rusqlite and SQLite (public domain))

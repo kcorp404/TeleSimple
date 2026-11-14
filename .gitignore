@@ -6,3 +6,6 @@ artifacts/
 TestResults/
 # Microsoft VC++ runtime is copied in by build/prepare.ps1 at build time
 build/vcruntime/*.dll
+
+# Rust build output for the WhatsApp bridge
+native/wa-bridge/target/

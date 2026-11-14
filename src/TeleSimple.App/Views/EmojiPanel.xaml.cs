@@ -23,7 +23,14 @@ public partial class EmojiPanel : UserControl
         IsVisibleChanged += (_, e) => { if (e.NewValue is true) Render(); };
     }
 
-    public void Attach(ChatViewModel chat) => _chat = chat;
+    public void Attach(ChatViewModel chat)
+    {
+        _chat = chat;
+        // WhatsApp sticker packs and GIF search aren't available to linked devices.
+        var tabs = chat.Session.IsWhatsApp ? Visibility.Collapsed : Visibility.Visible;
+        TabStickers.Visibility = tabs;
+        TabGifs.Visibility = tabs;
+    }
 
     private void Tab_Checked(object sender, RoutedEventArgs e)
     {

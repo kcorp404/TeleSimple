@@ -11,7 +11,7 @@ public static class DownloadPriority
     public const int UserRequested = 32;
 }
 
-public sealed partial class TdSession
+public partial class TdSession
 {
     public static bool IsFileReady(TdApi.File? file) =>
         file?.Local is { IsDownloadingCompleted: true } local && !string.IsNullOrEmpty(local.Path) && System.IO.File.Exists(local.Path);

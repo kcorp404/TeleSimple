@@ -5,13 +5,14 @@ using TeleSimple.Core.Accounts;
 using TeleSimple.Core.Diagnostics;
 using TeleSimple.Core.Storage;
 using TeleSimple.Core.Telegram;
+using TeleSimple.Core.WhatsApp;
 
 namespace TeleSimple.Services;
 
 /// <summary>
 /// Composition root and session lifecycle owner. Exactly one <see cref="TdSession"/> (the active
-/// account) runs at a time; switching accounts closes it cleanly before opening the next.
-/// All events are raised on the UI thread.
+/// account: Telegram via TDLib, or WhatsApp via <see cref="WaSession"/>) runs at a time;
+/// switching accounts closes it cleanly before opening the next. All events are raised on the UI thread.
 /// </summary>
 public sealed class AppHost
 {
@@ -50,30 +51,102 @@ public sealed class AppHost
 
     public void Post(Action action) => Dispatcher.BeginInvoke(action, DispatcherPriority.Background);
 
+    /// <summary>Snapshot marker: no API credentials yet (show the Telegram setup screen).</summary>
+    public const string NeedsCredentials = "credentials";
+    /// <summary>Snapshot marker: first run, the user hasn't picked Telegram or WhatsApp yet.</summary>
+    public const string NeedsPlatform = "platform";
+
     public async Task StartAsync()
     {
-        var creds = Credentials.Load();
-        if (creds == null)
+        var account = Accounts.Get(Settings.Current.ActiveAccountSlot);
+        if (NeedsPlatformChoice(account))
         {
-            AuthChanged?.Invoke(new AuthSnapshot(AuthStage.Initializing) { FailureMessage = "credentials" });
+            AuthChanged?.Invoke(new AuthSnapshot(AuthStage.Initializing) { FailureMessage = NeedsPlatform });
             return;
         }
-        var slot = Accounts.Get(Settings.Current.ActiveAccountSlot).Slot;
-        await StartSessionAsync(slot, creds);
+        await StartSessionAsync(account.Slot);
     }
 
+    /// <summary>A slot that has never been used: nothing signed in and no local data yet.</summary>
+    private bool NeedsPlatformChoice(AccountInfo account) =>
+        !account.IsAuthorized && !System.IO.Directory.Exists(Paths.AccountDirectory(account.Slot));
+
     public bool HasCredentials => Credentials.Load() != null;
+
+    public static bool WhatsAppAvailable => WaBridge.FindExecutable() != null;
 
     public async Task SaveCredentialsAndStartAsync(ApiCredentials creds)
     {
         Credentials.Save(creds);
         await StopSessionAsync();
-        await StartSessionAsync(Accounts.Get(Settings.Current.ActiveAccountSlot).Slot, creds);
+        await StartSessionAsync(Accounts.Get(Settings.Current.ActiveAccountSlot).Slot);
     }
 
-    private async Task StartSessionAsync(int slot, ApiCredentials creds)
+    /// <summary>First-run choice for the current (unused) slot.</summary>
+    public async Task ChoosePlatformAsync(Platform platform)
     {
-        var session = new TdSession(Paths, slot, creds, ClientInfo.Default(ApplicationVersionString), UseTestDc);
+        var slot = Accounts.Get(Settings.Current.ActiveAccountSlot).Slot;
+        Accounts.SetPlatform(slot, platform);
+        System.IO.Directory.CreateDirectory(Paths.AccountDirectory(slot));
+        await StopSessionAsync();
+        await StartSessionAsync(slot);
+    }
+
+    /// <summary>
+    /// "Choose a different account type" on a sign-in screen: discards the unused slot and goes
+    /// back to the choice (first run) or to the previous account (add-account wizard).
+    /// Returns true when the caller should reopen the add-account wizard.
+    /// </summary>
+    public async Task<bool> DiscardUnusedSlotAsync()
+    {
+        var slot = Session?.Slot ?? Settings.Current.ActiveAccountSlot;
+        var info = Accounts.Get(slot);
+        if (info.IsAuthorized) return false;
+        await StopSessionAsync();
+        DeleteSlotData(slot);
+        if (Accounts.Accounts.Count > 1)
+        {
+            Accounts.Remove(slot);
+            await StartSessionAsync(Accounts.Accounts[0].Slot);
+            return true;
+        }
+        AuthChanged?.Invoke(new AuthSnapshot(AuthStage.Initializing) { FailureMessage = NeedsPlatform });
+        return false;
+    }
+
+    private void DeleteSlotData(int slot)
+    {
+        try
+        {
+            var dir = Paths.AccountDirectory(slot);
+            if (System.IO.Directory.Exists(dir)) System.IO.Directory.Delete(dir, true);
+        }
+        catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException)
+        {
+            Log.Warn("host", "Could not clear the unused account slot", ex);
+        }
+    }
+
+    private async Task StartSessionAsync(int slot)
+    {
+        var account = Accounts.Get(slot);
+        TdSession session;
+        if (account.Platform == Platform.WhatsApp)
+        {
+            session = new WaSession(Paths, slot) { AppSettingsSendReadReceipts = Settings.Current.WhatsAppReadReceipts };
+        }
+        else
+        {
+            var creds = Credentials.Load();
+            if (creds == null)
+            {
+                Settings.Current.ActiveAccountSlot = slot;
+                Settings.Save("account");
+                AuthChanged?.Invoke(new AuthSnapshot(AuthStage.Initializing) { FailureMessage = NeedsCredentials });
+                return;
+            }
+            session = new TdSession(Paths, slot, creds, ClientInfo.Default(ApplicationVersionString), UseTestDc);
+        }
         session.AuthChanged += snapshot => Post(() => OnAuthChanged(session, snapshot));
         Session = session;
         _intentionalClose = false;
@@ -112,8 +185,7 @@ public sealed class AppHost
             Log.Info("host", loggedOut ? "Account logged out; restarting sign-in" : "TDLib closed unexpectedly; restarting session");
             await session.CloseAsync();
             if (loggedOut) Accounts.Update(slot, 0, "", false);
-            var creds = Credentials.Load();
-            if (creds != null) await StartSessionAsync(slot, creds);
+            await StartSessionAsync(slot);
             return;
         }
         AuthChanged?.Invoke(snapshot);
@@ -132,15 +204,16 @@ public sealed class AppHost
     public async Task SwitchAccountAsync(int slot)
     {
         if (Session?.Slot == slot) return;
-        var creds = Credentials.Load();
-        if (creds == null) return;
         await StopSessionAsync();
-        await StartSessionAsync(slot, creds);
+        await StartSessionAsync(slot);
     }
 
-    public async Task AddAccountAsync()
+    /// <summary>Add-account wizard: creates a slot for the chosen network and opens its sign-in.</summary>
+    public async Task AddAccountAsync(Platform platform)
     {
-        var info = Accounts.AddSlot();
+        var info = Accounts.AddSlot(platform);
+        // Mark the slot as used so it isn't mistaken for a first run if the app closes mid-sign-in.
+        System.IO.Directory.CreateDirectory(Paths.AccountDirectory(info.Slot));
         await SwitchAccountAsync(info.Slot);
     }
 
@@ -150,8 +223,7 @@ public sealed class AppHost
         if (Session?.Slot == slot) await StopSessionAsync();
         Accounts.Remove(slot);
         var next = Accounts.Accounts[0].Slot;
-        var creds = Credentials.Load();
-        if (creds != null) await StartSessionAsync(next, creds);
+        await StartSessionAsync(next);
     }
 
     public async Task LogOutAsync()
@@ -178,7 +250,30 @@ public sealed class AppHost
             Log.Error("host", "Could not delete local account data", ex);
             MessageBox.Show("TeleSimple could not delete the local data folder. Close other programs that may be using it and try again.", "TeleSimple", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
-        var creds = Credentials.Load();
-        if (creds != null) await StartSessionAsync(slot, creds);
+        await StartSessionAsync(slot);
+    }
+
+    /// <summary>Leaves the Telegram API-credentials screen without saving.</summary>
+    public async Task CancelSetupAsync()
+    {
+        var s = Session;
+        if (s != null && s.IsRunning)
+        {
+            AuthChanged?.Invoke(s.Auth); // back to wherever the running session was
+            return;
+        }
+        var slot = Settings.Current.ActiveAccountSlot;
+        var info = Accounts.Get(slot);
+        if (!info.IsAuthorized && Accounts.Accounts.Count > 1)
+        {
+            DeleteSlotData(slot);
+            await RemoveAccountSlotAsync(slot);
+            return;
+        }
+        if (!info.IsAuthorized)
+        {
+            DeleteSlotData(slot);
+            AuthChanged?.Invoke(new AuthSnapshot(AuthStage.Initializing) { FailureMessage = NeedsPlatform });
+        }
     }
 }

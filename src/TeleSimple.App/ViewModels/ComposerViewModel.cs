@@ -275,7 +275,7 @@ public sealed partial class ComposerViewModel : ObservableObject, IDisposable
         var tooBig = files.Where(f => new FileInfo(f).Length > 2L * 1024 * 1024 * 1024).ToList();
         if (tooBig.Count > 0)
         {
-            MainViewModel.Notify($"“{Path.GetFileName(tooBig[0])}” is larger than Telegram's 2 GB limit.", true);
+            MainViewModel.Notify($"“{Path.GetFileName(tooBig[0])}” is larger than the 2 GB limit.", true);
             files = files.Except(tooBig).ToList();
             if (files.Count == 0) return;
         }

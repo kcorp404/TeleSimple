@@ -43,12 +43,15 @@ public sealed partial class SetupViewModel(bool allowCancel) : ObservableObject
     }
 
     [RelayCommand]
-    private async Task Cancel() => await AppHost.Current.StartAsync();
+    private async Task Cancel() => await AppHost.Current.CancelSetupAsync();
 }
 
-public enum AuthStep { Phone, Qr, Code, Password, PasswordRecovery, Registration, Email, EmailCode, Unsupported }
+public enum AuthStep { Phone, Qr, Code, PairCode, Password, PasswordRecovery, Registration, Email, EmailCode, Unsupported }
 
-/// <summary>Drives the sign-in flow strictly from TDLib's authorization state.</summary>
+/// <summary>
+/// Drives the sign-in flow strictly from the session's authorization state. Telegram uses phone
+/// + code (or QR); WhatsApp links as a companion device by QR or by an 8-character pairing code.
+/// </summary>
 public sealed partial class AuthViewModel : ObservableObject
 {
     private readonly TdSession _session;
@@ -76,13 +79,32 @@ public sealed partial class AuthViewModel : ObservableObject
     [ObservableProperty] private string? _terms;
     [ObservableProperty] private string? _emailPattern;
     [ObservableProperty] private string _unsupportedText = "";
+    [ObservableProperty] private string _pairCode = "";
 
     public bool IsAdditionalAccount => AppHost.Current.Accounts.Accounts.Count > 1;
+    public bool IsWhatsApp => _session.IsWhatsApp;
+    public bool ShowCredentialsLink => !IsWhatsApp;
+
+    public string PhoneHeading => IsWhatsApp ? "Link with phone number" : "Sign in to Telegram";
+    public string PhoneHint => IsWhatsApp
+        ? "Enter the phone number of your WhatsApp account, with the country code. You'll get a code to type on your phone."
+        : "Enter your phone number with the country code.";
+    public string PhoneSubmitText => IsWhatsApp ? "Get code" : "Continue";
+    public string UseQrText => IsWhatsApp ? "Link with QR code instead" : "Log in by QR code instead";
+    public string QrHeading => IsWhatsApp ? "Link WhatsApp" : "Scan to sign in";
+    public string QrHint => IsWhatsApp
+        ? "On your phone, open WhatsApp → Settings → Linked devices → Link a device, then point the camera at this code. Your phone needs to stay online for the first sync."
+        : "On your phone, open Telegram → Settings → Devices → Link Desktop Device, then point the camera at this code.";
+    public string UsePhoneText => IsWhatsApp ? "Link with phone number instead" : "Log in with phone number instead";
+    public string Disclaimer => IsWhatsApp
+        ? PlatformChoiceViewModel.WhatsAppRiskNote + " TeleSimple uses the open-source whatsapp-rust library and isn't affiliated with WhatsApp or Meta."
+        : "TeleSimple is an unofficial client built on Telegram's open TDLib library. It is not developed or endorsed by Telegram.";
 
     public AuthViewModel(TdSession session)
     {
         _session = session;
-        _ = PrefillCountryCodeAsync();
+        if (session.IsWhatsApp) Step = AuthStep.Qr;
+        else _ = PrefillCountryCodeAsync();
     }
 
     private async Task PrefillCountryCodeAsync()
@@ -112,8 +134,15 @@ public sealed partial class AuthViewModel : ObservableObject
                 if (Step != AuthStep.Qr) Step = AuthStep.Phone;
                 break;
             case AuthStage.WaitOtherDeviceConfirmation:
-                Step = AuthStep.Qr;
+                // WhatsApp rotates its QR every ~20 s; don't pull the user off the phone-number path.
+                if (!(IsWhatsApp && Step is AuthStep.Phone or AuthStep.PairCode)) Step = AuthStep.Qr;
                 QrImage = RenderQr(s.QrLink);
+                if (s.FailureMessage != null) Error = s.FailureMessage;
+                break;
+            case AuthStage.WaitCode when s.PairCode != null:
+                Step = AuthStep.PairCode;
+                PairCode = s.PairCode.Length == 8 ? s.PairCode[..4] + "-" + s.PairCode[4..] : s.PairCode;
+                CodeTarget = (s.PhoneNumber ?? Phone).Trim().TrimStart('+');
                 break;
             case AuthStage.WaitCode:
 
@@ -192,6 +221,7 @@ public sealed partial class AuthViewModel : ObservableObject
     {
         Step = AuthStep.Qr;
         await _session.RequestQrCodeAsync();
+        if (IsWhatsApp) Busy = false;
     });
 
     [RelayCommand]
@@ -270,4 +300,12 @@ public sealed partial class AuthViewModel : ObservableObject
     }
 
     [RelayCommand] private void ChangeCredentials() => MainViewModel.Instance.ShowSetup(allowCancel: true);
+
+    /// <summary>Back to the account-type choice, discarding this not-yet-signed-in slot.</summary>
+    [RelayCommand]
+    private async Task ChooseOtherType()
+    {
+        if (_session.Auth.Stage == AuthStage.Ready) return;
+        if (await AppHost.Current.DiscardUnusedSlotAsync()) MainViewModel.Instance.ShowAddAccount();
+    }
 }

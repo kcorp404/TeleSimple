@@ -28,6 +28,19 @@ if (($needed | Where-Object { -not (Test-Path (Join-Path $vcDest $_)) }).Count -
     Write-Host "MSVC runtime copied from $source"
 }
 
+# 1b. WhatsApp bridge (Rust). Needs a stable Rust toolchain (rustup); skipped with a warning otherwise.
+$bridgeDir = Join-Path $root "native\wa-bridge"
+$bridgeExe = Join-Path $bridgeDir "target\release\telesimple-wa.exe"
+if (Get-Command cargo -ErrorAction SilentlyContinue) {
+    Push-Location $bridgeDir
+    try {
+        cargo build --release
+        if ($LASTEXITCODE -ne 0) { throw "WhatsApp bridge build failed" }
+    } finally { Pop-Location }
+} elseif (-not (Test-Path $bridgeExe)) {
+    Write-Warning "cargo not found and no prebuilt bridge: the release will not support WhatsApp accounts."
+}
+
 # 2. Tests
 if (-not $SkipTests) {
     dotnet test (Join-Path $root "tests\TeleSimple.Tests") -c Release --nologo
@@ -43,6 +56,7 @@ if ($LASTEXITCODE -ne 0) { throw "Publish failed" }
 foreach ($f in "TeleSimple.exe", "tdjson.dll", "libcrypto-3-x64.dll", "libssl-3-x64.dll", "z.dll", "vcruntime140.dll", "vcruntime140_1.dll", "msvcp140.dll") {
     if (-not (Test-Path (Join-Path $out $f))) { throw "Missing $f in publish output" }
 }
+if ((Test-Path $bridgeExe) -and -not (Test-Path (Join-Path $out "telesimple-wa.exe"))) { throw "Missing telesimple-wa.exe in publish output" }
 $size = (Get-ChildItem $out -Recurse | Measure-Object Length -Sum).Sum / 1MB
 Write-Host ("Published to {0} ({1:N0} MB)" -f $out, $size)
 

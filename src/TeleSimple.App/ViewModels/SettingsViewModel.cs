@@ -85,6 +85,45 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
     public ObservableCollection<ShortcutRow> Shortcuts { get; } = [];
     public AvatarModel? Avatar => _shell.MyAvatar;
     public string Version => AppHost.Current.ApplicationVersionString;
+
+    // ---- platform-specific wording (the settings page adapts to the open account)
+    public bool IsWhatsApp => _session.IsWhatsApp;
+    public bool IsTelegram => !_session.IsWhatsApp;
+    public string NamePlaceholder => IsWhatsApp ? "Your name" : "First name";
+    public string BioPlaceholder => IsWhatsApp ? "About" : "Bio";
+    public string LogOutTitle => IsWhatsApp ? "Unlink this PC" : "Log out";
+    public string LogOutHint => IsWhatsApp
+        ? "Removes TeleSimple from your WhatsApp linked devices and deletes its local history on this PC. Your phone keeps all chats."
+        : "Sign out of this account on this PC. Other devices stay signed in.";
+    public string ProfileHint => IsWhatsApp
+        ? "Your name is what people see when you message them; About is the short status on your profile. Change your profile photo on your phone."
+        : "";
+    public string DefaultsTitle => IsWhatsApp ? "DEFAULTS FOR THIS ACCOUNT ON THIS PC" : "TELEGRAM DEFAULTS (SYNCED WITH YOUR ACCOUNT)";
+    public string NotificationsHint => IsWhatsApp
+        ? "Per-chat mute is set from a chat's menu and syncs with WhatsApp on your phone."
+        : "Per-chat notifications are set from a chat's menu (Mute / Unmute). Secret chat notifications never include message text.";
+    public string FormattingHelp => IsWhatsApp
+        ? "*bold* · _italic_ · ~strikethrough~ · `code` · ```monospace```  (Telegram-style **bold** also works and is converted)"
+        : "**bold** · __italic__ · ~~strikethrough~~ · `code` · ```code block``` · ||spoiler|| · [text](https://link)";
+    public string LanguageHint => IsWhatsApp
+        ? "This beta ships in English only. Dates, times and numbers follow your Windows region settings."
+        : "This beta ships in English only. Dates, times and numbers follow your Windows region settings. Message translation uses Telegram's translation service (Chat settings).";
+    public string AboutText => IsWhatsApp
+        ? "This account connects through whatsapp-rust, an open-source, unofficial implementation of the WhatsApp Web multi-device protocol (MIT licence). WhatsApp is a trademark of WhatsApp LLC; TeleSimple is not affiliated with or endorsed by WhatsApp or Meta. Use at your own risk: WhatsApp's Terms of Service don't permit third-party clients."
+        : "TeleSimple is an independent, unofficial Telegram client for Windows. It uses TDLib (Telegram Database Library, Boost Software License 1.0) and Telegram's official API. Telegram is a trademark of Telegram FZ-LLC; TeleSimple is not affiliated with or endorsed by Telegram.";
+    public string EncryptionText => IsWhatsApp
+        ? "WhatsApp messages are end-to-end encrypted (Signal protocol). Your phone is the primary device; the history shown here is kept only on this PC, in this account's data folder."
+        : "Cloud chats use Telegram's client-server encryption (MTProto) and are stored on Telegram's servers. Only Secret Chats are end-to-end encrypted.";
+    public bool ReadReceipts
+    {
+        get => S.WhatsAppReadReceipts;
+        set
+        {
+            S.WhatsAppReadReceipts = value;
+            Save();
+            if (_session is Core.WhatsApp.WaSession wa) wa.AppSettingsSendReadReceipts = value;
+        }
+    }
     public string DataFolder => AppHost.Current.Paths.Root;
 
     [ObservableProperty] private string _section = "account";
@@ -181,8 +220,8 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
     {
         var me = _session.Cache.GetUser(_session.Cache.MyUserId);
         if (me == null) return;
-        FirstName = me.FirstName;
-        LastName = me.LastName;
+        FirstName = IsWhatsApp ? $"{me.FirstName} {me.LastName}".Trim() : me.FirstName;
+        LastName = IsWhatsApp ? "" : me.LastName;
         Username = ChatInfo.PrimaryUsername(me.Usernames) ?? "";
         Phone = string.IsNullOrEmpty(me.PhoneNumber) ? "Hidden" : "+" + me.PhoneNumber;
         Bio = _session.Cache.GetUserFullInfo(me.Id)?.Bio?.Text ?? "";
@@ -230,7 +269,16 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
     [RelayCommand]
     private async Task SaveProfile()
     {
-        if (string.IsNullOrWhiteSpace(FirstName)) { MainViewModel.Notify("First name can't be empty.", true); return; }
+        if (string.IsNullOrWhiteSpace(FirstName)) { MainViewModel.Notify(IsWhatsApp ? "Your name can't be empty." : "First name can't be empty.", true); return; }
+        if (IsWhatsApp)
+        {
+            await MainViewModel.Try(async () =>
+            {
+                await _session.SetNameAsync(FirstName, "");
+                await _session.SetBioAsync(Bio);
+            }, "Profile saved");
+            return;
+        }
         await MainViewModel.Try(async () =>
         {
             await _session.SetNameAsync(FirstName, LastName);
@@ -251,7 +299,11 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
     [RelayCommand]
     private async Task LogOut()
     {
-        if (!Dialogs.Confirm("Log out?", "TeleSimple will sign out of this account on this PC and delete its local data. Secret chats on this device will be lost.", "Log out", danger: true)) return;
+        if (IsWhatsApp)
+        {
+            if (!Dialogs.Confirm("Unlink this PC?", "TeleSimple will be removed from your WhatsApp linked devices and its local history on this PC will be deleted. Your phone keeps all chats.", "Unlink", danger: true)) return;
+        }
+        else if (!Dialogs.Confirm("Log out?", "TeleSimple will sign out of this account on this PC and delete its local data. Secret chats on this device will be lost.", "Log out", danger: true)) return;
         await MainViewModel.Try(AppHost.Current.LogOutAsync);
     }
 

@@ -11,26 +11,43 @@
 
                     <!-- Phone -->
                     <StackPanel Visibility="{Binding Step, Converter={StaticResource EqVis}, ConverterParameter=Phone}">
-                        <TextBlock Text="Sign in to Telegram" Style="{StaticResource Text.Display}" Margin="0,22,0,8" />
-                        <TextBlock Text="Enter your phone number with the country code." Style="{StaticResource Text.Muted}" TextWrapping="Wrap" />
+                        <TextBlock Text="{Binding PhoneHeading}" Style="{StaticResource Text.Display}" Margin="0,22,0,8" />
+                        <TextBlock Text="{Binding PhoneHint}" Style="{StaticResource Text.Muted}" TextWrapping="Wrap" TextTrimming="None" />
                         <TextBox Style="{StaticResource Input}" Margin="0,24,0,0" FontSize="16" ui:Ext.Placeholder="+1 555 123 4567"
                                  Text="{Binding Phone, UpdateSourceTrigger=PropertyChanged}" ui:Ext.AutoFocus="True" AutomationProperties.Name="Phone number" />
-                        <Button Style="{StaticResource Btn.Primary}" Content="Continue" Margin="0,14,0,0" HorizontalAlignment="Stretch" Command="{Binding SubmitPhoneCommand}" IsDefault="True" />
-                        <Button Style="{StaticResource Btn.Link}" Content="Log in by QR code instead" Margin="0,12,0,0" HorizontalAlignment="Center" Command="{Binding UseQrCommand}" />
+                        <Button Style="{StaticResource Btn.Primary}" Content="{Binding PhoneSubmitText}" Margin="0,14,0,0" HorizontalAlignment="Stretch" Command="{Binding SubmitPhoneCommand}" IsDefault="True" />
+                        <Button Style="{StaticResource Btn.Link}" Content="{Binding UseQrText}" Margin="0,12,0,0" HorizontalAlignment="Center" Command="{Binding UseQrCommand}" />
                     </StackPanel>
 
                     <!-- QR -->
                     <StackPanel Visibility="{Binding Step, Converter={StaticResource EqVis}, ConverterParameter=Qr}">
-                        <TextBlock Text="Scan to sign in" Style="{StaticResource Text.Display}" Margin="0,22,0,8" />
-                        <TextBlock Style="{StaticResource Text.Muted}" TextWrapping="Wrap" TextTrimming="None" LineHeight="20"
-                                   Text="On your phone, open Telegram → Settings → Devices → Link Desktop Device, then point the camera at this code." />
+                        <TextBlock Text="{Binding QrHeading}" Style="{StaticResource Text.Display}" Margin="0,22,0,8" />
+                        <TextBlock Style="{StaticResource Text.Muted}" TextWrapping="Wrap" TextTrimming="None" LineHeight="20" Text="{Binding QrHint}" />
                         <Border Style="{StaticResource Card}" Padding="14" Margin="0,22,0,0" HorizontalAlignment="Left">
                             <Grid Width="220" Height="220">
                                 <Image Source="{Binding QrImage}" RenderOptions.BitmapScalingMode="NearestNeighbor" />
                                 <ProgressBar IsIndeterminate="True" Width="80" VerticalAlignment="Center" Visibility="{Binding QrImage, Converter={StaticResource NotVis}}" />
                             </Grid>
                         </Border>
-                        <Button Style="{StaticResource Btn.Link}" Content="Log in with phone number instead" Margin="0,14,0,0" HorizontalAlignment="Left" Command="{Binding UsePhoneCommand}" />
+                        <Button Style="{StaticResource Btn.Link}" Content="{Binding UsePhoneText}" Margin="0,14,0,0" HorizontalAlignment="Left" Command="{Binding UsePhoneCommand}" />
+                    </StackPanel>
+
+                    <!-- WhatsApp pairing code -->
+                    <StackPanel Visibility="{Binding Step, Converter={StaticResource EqVis}, ConverterParameter=PairCode}">
+                        <TextBlock Text="Enter this code on your phone" Style="{StaticResource Text.Display}" Margin="0,22,0,8" TextWrapping="Wrap" />
+                        <TextBlock Style="{StaticResource Text.Muted}" TextWrapping="Wrap" TextTrimming="None" LineHeight="20"
+                                   Text="On your phone, open WhatsApp → Settings → Linked devices → Link a device → Link with phone number instead, then type the code below." />
+                        <Border Style="{StaticResource Card}" Padding="18,14" Margin="0,22,0,0" HorizontalAlignment="Left">
+                            <TextBox Text="{Binding PairCode, Mode=OneWay}" IsReadOnly="True" BorderThickness="0" Background="Transparent" Foreground="{DynamicResource Text.Primary}"
+                                     FontFamily="{StaticResource MonoFont}" FontSize="28" FontWeight="SemiBold" AutomationProperties.Name="Pairing code" />
+                        </Border>
+                        <TextBlock Style="{StaticResource Text.Caption}" Margin="0,10,0,0" TextWrapping="Wrap">
+                            <Run Text="For +" /><Run Text="{Binding CodeTarget, Mode=OneWay}" /><Run Text=". The code expires after a few minutes." />
+                        </TextBlock>
+                        <StackPanel Orientation="Horizontal" Margin="0,14,0,0">
+                            <Button Style="{StaticResource Btn.Link}" Content="Wrong number?" Command="{Binding WrongNumberCommand}" />
+                            <Button Style="{StaticResource Btn.Link}" Content="Use QR code instead" Margin="16,0,0,0" Command="{Binding UseQrCommand}" />
+                        </StackPanel>
                     </StackPanel>
 
                     <!-- Code -->
@@ -109,13 +126,15 @@
                     <TextBlock Text="{Binding Error}" Foreground="{DynamicResource Danger}" TextWrapping="Wrap" Margin="0,14,0,0" Visibility="{Binding Error, Converter={StaticResource Vis}}" />
                     <ProgressBar IsIndeterminate="True" Margin="0,14,0,0" Visibility="{Binding Busy, Converter={StaticResource Vis}, ConverterParameter=hidden}" />
 
-                    <StackPanel Orientation="Horizontal" Margin="0,34,0,0">
+                    <WrapPanel Orientation="Horizontal" Margin="0,34,0,0">
                         <Button Style="{StaticResource Btn.Link}" Content="Cancel adding account" Command="{Binding CancelAddAccountCommand}" Padding="0"
                                 Visibility="{Binding IsAdditionalAccount, Converter={StaticResource Vis}}" Margin="0,0,16,0" />
-                        <Button Style="{StaticResource Btn.Link}" Content="API credentials" Command="{Binding ChangeCredentialsCommand}" Padding="0" Foreground="{DynamicResource Text.Tertiary}" />
-                    </StackPanel>
-                    <TextBlock Style="{StaticResource Text.Caption}" TextWrapping="Wrap" Margin="0,10,0,0" LineHeight="18"
-                               Text="TeleSimple is an unofficial client built on Telegram's open TDLib library. It is not developed or endorsed by Telegram." />
+                        <Button Style="{StaticResource Btn.Link}" Content="Choose a different account type" Command="{Binding ChooseOtherTypeCommand}" Padding="0" Margin="0,0,16,0"
+                                Foreground="{DynamicResource Text.Tertiary}" />
+                        <Button Style="{StaticResource Btn.Link}" Content="API credentials" Command="{Binding ChangeCredentialsCommand}" Padding="0" Foreground="{DynamicResource Text.Tertiary}"
+                                Visibility="{Binding ShowCredentialsLink, Converter={StaticResource Vis}}" />
+                    </WrapPanel>
+                    <TextBlock Style="{StaticResource Text.Caption}" TextWrapping="Wrap" Margin="0,10,0,0" LineHeight="18" Text="{Binding Disclaimer}" />
                 </StackPanel>
             </Grid>
         </ScrollViewer>

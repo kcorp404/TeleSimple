@@ -99,6 +99,26 @@ Legend:
 | Settings: account profile, privacy rules, blocked users, accent/theme | ✅ real account |
 | Settings: sessions, notifications scope, data/storage, proxy, shortcuts | 🟡 |
 
+## WhatsApp accounts (unofficial — use at your own risk)
+
+WhatsApp support was added as a code adaptation and **has not been run against a WhatsApp account yet**;
+everything below is 🟡 until it is.
+
+| Feature | Status |
+|---|---|
+| Account-type choice on first run and in "Add account" | 🟡 |
+| Link by QR code / by phone-number pairing code | 🟡 |
+| Initial history sync, chat list, groups (names, members) | 🟡 |
+| Send / receive text with WhatsApp formatting, replies, edits, delete for everyone | 🟡 |
+| Photos, videos, GIFs, voice notes, audio, documents, stickers (receive); photos, videos, audio, voice, files (send) | 🟡 |
+| Reactions, read receipts (optional), typing indicators, presence | 🟡 |
+| Pin, mute, archive, mark unread (synced with the phone) | 🟡 |
+| Notifications with reply / mark as read | 🟡 |
+| Profile: name and About | 🟡 |
+| Unlink (log out) and local data reset | 🟡 |
+| Polls (view-only text), locations, contacts | 🟡 |
+| Create groups, calls, status/updates, channels (newsletters), communities, profile photos, blocking, forwarding | ⛔ |
+
 ## Not supported in this beta
 | Feature | Why / alternative |
 |---|---|

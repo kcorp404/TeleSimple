@@ -1,0 +1,28 @@
+[package]
+name = "wa-bridge"
+version = "0.1.0"
+edition = "2024"
+description = "TeleSimple WhatsApp bridge: JSON lines over stdio around whatsapp-rust"
+license = "MIT"
+publish = false
+
+[[bin]]
+name = "telesimple-wa"
+path = "src/main.rs"
+
+[dependencies]
+whatsapp-rust = { version = "0.7", default-features = false, features = ["sqlite-storage", "tokio-transport", "tokio-runtime", "ureq-client", "tokio-native", "signal"] }
+wacore = { version = "0.7", default-features = false }
+waproto = "0.7"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "io-std", "io-util", "sync", "time", "fs"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+base64 = "0.22"
+anyhow = "1"
+log = "0.4"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 4
+strip = true

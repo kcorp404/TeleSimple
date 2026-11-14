@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
@@ -58,6 +58,15 @@
     <None Include="..\..\build\vcruntime\*.dll" Condition="Exists('..\..\build\vcruntime')">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <Link>%(Filename)%(Extension)</Link>
+    </None>
+  </ItemGroup>
+
+  <!-- WhatsApp bridge (native/wa-bridge, Rust + whatsapp-rust). Built by build/publish.ps1 or a cargo release build. -->
+  <ItemGroup>
+    <None Include="..\..\native\wa-bridge\target\release\telesimple-wa.exe" Condition="Exists('..\..\native\wa-bridge\target\release\telesimple-wa.exe')">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+      <Link>telesimple-wa.exe</Link>
     </None>
   </ItemGroup>
 

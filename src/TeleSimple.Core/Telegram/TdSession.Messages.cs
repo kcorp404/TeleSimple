@@ -19,7 +19,7 @@ public sealed record SendOptions(bool Silent = false, DateTimeOffset? ScheduleAt
     };
 }
 
-public sealed partial class TdSession
+public partial class TdSession
 {
     public static readonly string[] PhotoExtensions = [".jpg", ".jpeg", ".png", ".webp", ".bmp", ".gif"];
     public static readonly string[] VideoExtensions = [".mp4", ".mov", ".m4v", ".webm", ".mkv", ".avi"];
@@ -57,7 +57,7 @@ public sealed partial class TdSession
     public TdApi.FormattedText ParseMarkdown(string text)
     {
         var plain = new TdApi.FormattedText { Text = text, Entities = [] };
-        var client = _client;
+        var client = _client ?? Executor;
         if (client == null) return plain;
         try
         {
@@ -73,7 +73,7 @@ public sealed partial class TdSession
     /// <summary>Converts formatted text back to the markdown the composer edits.</summary>
     public string ToMarkdown(TdApi.FormattedText text)
     {
-        var client = _client;
+        var client = _client ?? Executor;
         if (client == null) return text.Text ?? "";
         try
         {

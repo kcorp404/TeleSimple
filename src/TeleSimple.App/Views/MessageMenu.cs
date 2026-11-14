@@ -83,7 +83,7 @@ public static class MessageMenu
         if (props.CanBeForwarded && !protectedContent)
             menu.Items.Add(ShellView.Item("Forward", Glyph.Forward, () => Forwarding.ForwardAsync(session, m.ChatId, m.Messages.Select(x => x.Id).ToArray())));
         menu.Items.Add(ShellView.Item("Select", Glyph.Select, () => chat.ToggleSelect(m)));
-        if (m.Text?.Text is { Length: > 0 } && !protectedContent)
+        if (m.Text?.Text is { Length: > 0 } && !protectedContent && !session.IsWhatsApp) // Telegram's translation service
             menu.Items.Add(ShellView.Item("Translate", Glyph.Translate, () => TranslateAsync(chat, m)));
 
         // File actions
@@ -98,7 +98,7 @@ public static class MessageMenu
                 if (m.Kind == MessageKind.Photo)
                     menu.Items.Add(ShellView.Item("Copy Image", Glyph.Image, () => CopyImage(transfer.LocalPath!)));
             }
-            if (m.Kind == MessageKind.Animation && m.Media?.Main != null)
+            if (m.Kind == MessageKind.Animation && m.Media?.Main != null && !session.IsWhatsApp)
                 menu.Items.Add(ShellView.Item("Add to GIFs", Glyph.Gif, () => MainViewModel.Try(() => session.SaveAnimationAsync(m.Media.Main.FileId), "Saved to your GIFs")));
         }
 

@@ -51,6 +51,10 @@ public sealed class AppSettings
     public Dictionary<string, string> Shortcuts { get; set; } = new();
 
     public int ActiveAccountSlot { get; set; }
+
+    // WhatsApp accounts
+    /// <summary>Send blue ticks when chats are read in TeleSimple (WhatsApp's own default).</summary>
+    public bool WhatsAppReadReceipts { get; set; } = true;
 }
 
 public sealed class WindowPlacement

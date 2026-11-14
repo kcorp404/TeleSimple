@@ -2,7 +2,7 @@ using TdLib;
 
 namespace TeleSimple.Core.Telegram;
 
-public sealed partial class TdSession
+public partial class TdSession
 {
     public static string NormalizePhone(string phone)
     {

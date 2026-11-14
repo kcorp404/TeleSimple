@@ -785,7 +785,10 @@ public sealed partial class ChatViewModel : ObservableObject, IDisposable
         var other = Kind is ChatKind.Private or ChatKind.Secret ? Title : null;
         var title = ids.Length == 1 ? "Delete message?" : $"Delete {ids.Length} messages?";
         var revokeText = canRevoke && Kind != ChatKind.SavedMessages ? (other != null ? $"Also delete for {other}" : "Delete for everyone") : null;
-        var (ok, revoke) = Dialogs.ConfirmWithOption(title, "This can't be undone.", "Delete", revokeText, defaultOption: true);
+        var body = _session.IsWhatsApp
+            ? (revokeText != null ? "Without “Delete for everyone” the message is removed from this PC only." : "The message is removed from this PC only. It stays on your phone.")
+            : "This can't be undone.";
+        var (ok, revoke) = Dialogs.ConfirmWithOption(title, body, "Delete", revokeText, defaultOption: true);
         if (!ok) return false;
         return await MainViewModel.Try(() => _session.DeleteMessagesAsync(ChatId, ids, revoke && canRevoke));
     }
