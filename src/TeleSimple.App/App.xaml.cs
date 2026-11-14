@@ -64,7 +64,7 @@ public partial class App : Application
         if (!startHidden) window.Show();
         _ = host.StartAsync();
         // Emoji.Wpf parses its emoji tables on first use; do it when idle rather than on first chat render.
-        Dispatcher.BeginInvoke(() => _ = Emoji.Wpf.EmojiData.MatchOne, DispatcherPriority.ApplicationIdle);
+        Dispatcher.BeginInvoke(Controls.RichText.Warm, DispatcherPriority.ApplicationIdle);
     }
 
     private void OnUnhandled(object sender, DispatcherUnhandledExceptionEventArgs e)

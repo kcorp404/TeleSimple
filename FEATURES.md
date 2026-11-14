@@ -13,12 +13,14 @@ Legend:
 | Authorization state machine (parameters → phone → code → password → ready) | ✅ tests up to phone stage; 🟡 beyond |
 | API credential setup screen, validation, DPAPI storage | ✅ |
 | Invalid API credentials surfaced as a clear error | ✅ observed |
-| Phone login, QR login, code resend, 2FA password, password recovery, email code, registration | 🟡 |
+| Phone login (real account) | ✅ |
+| QR login, code resend, 2FA password, password recovery, email code, registration | 🟡 |
 | Wrong DB key → error screen with "reset local data" (no silent data loss) | ✅ tests |
-| Session persistence across launches | ✅ tests (DB) / 🟡 (signed-in) |
+| Session persistence across launches | ✅ (signed-in, many restarts) |
 | Network change → `setNetworkType`; connection state shown in title bar | 🟡 |
 | Multiple accounts (up to 4), switching, add/cancel account | 🟡 |
-| Single instance, tray icon, close-to-tray, start minimised, launch at startup | ✅ (single instance, tray) / 🟡 |
+| Single instance (second launch restores window), tray, close-to-tray | ✅ |
+| Start minimised, launch at startup | 🟡 |
 | Custom Windows 11 title bar, snap layouts on maximise, DWM dark frame, per-monitor DPI v2 | ✅ observed (snap flyout 🟡) |
 | Light / dark / system theme, 6 accents, font size, compact density, 24h clock | ✅ (theme switching observed) |
 | Settings persistence + corrupted-settings recovery | ✅ tests |
@@ -27,33 +29,40 @@ Legend:
 ## Chats
 | Feature | Status |
 |---|---|
-| Chat list from TDLib positions (main/archive/folders), incremental reordering | ✅ ordering logic tests / 🟡 UI |
+| Chat list from TDLib positions (main/archive/folders), incremental reordering | ✅ real account |
 | Filters: All, Personal, Groups, Channels, Unread; Telegram chat folders in the rail | 🟡 |
-| Row: avatar, title, preview with sender prefix, draft, timestamp, unread / mention / reaction badges, muted, pinned, online dot, delivery ticks, secret-chat lock, verified | 🟡 |
+| Row: avatar (photos + initials), title, preview, timestamp, unread badges, muted, delivery ticks, channel marker, verified | ✅ real account |
+| Row: drafts, mention/reaction badges, online dot, secret-chat lock | 🟡 |
 | Typing indicators in list and header | 🟡 |
 | Context menu: pin, mute (1h/8h/2d/forever), mark read/unread, archive, add to folder, block, clear history, delete/leave | 🟡 |
 | Drag-and-drop reordering of pinned chats | 🟡 |
-| Contacts list, call history (read-only), Saved Messages, archive | 🟡 |
+| Saved Messages | ✅ |
+| Contacts list, call history (read-only), archive | 🟡 |
 | New message / group / channel / secret chat | 🟡 |
-| Global search (chats, contacts, public usernames, messages) | 🟡 |
+| Global search (chats, contacts, public usernames, messages) | ✅ real account |
 
 ## Messaging
 | Feature | Status |
 |---|---|
-| Virtualised, bottom-anchored history with paging both directions, date + unread separators | 🟡 |
-| Text with entities (bold/italic/underline/strike/code/pre/spoiler/links/mentions/hashtags), colour emoji | 🟡 |
+| Virtualised, bottom-anchored history, date separators | ✅ real account |
+| Paging both directions, unread separator | 🟡 |
+| Text with entities (bold, links, mentions), colour emoji in light/dark | ✅ real account |
+| Other entities (code/pre/spoiler/hashtags) | 🟡 |
 | Markdown composer via TDLib `parseMarkdown`; shortcuts Ctrl+B/I, Ctrl+Shift+X/M/P, Ctrl+K | ✅ parsing tests / 🟡 UI |
-| Send, reply, edit (incl. ↑ to edit last), delete (for me / everyone), forward (multi-target, hide sender), select mode | 🟡 |
+| Send, reply, edit (incl. ↑ to edit last), delete (for me / everyone), forward (multi-target, hide sender), select mode | 🟡 (not sent on a real account at the user's request) |
 | Silent send, schedule, send when online, scheduled-messages list | 🟡 |
 | Drafts synced via TDLib (load + debounced save) | 🟡 |
 | Long messages split at 4096 chars preserving formatting | ✅ tests |
 | Delivery state from TDLib (pending / sent / read / failed + retry) | 🟡 |
-| Reactions (display, toggle, quick-reaction row) | 🟡 |
-| Pinned bar (cycle through pins), pin/unpin with options | 🟡 |
+| Reactions display | ✅ real account |
+| Reaction toggle, quick-reaction row | 🟡 |
+| Pinned bar | ✅ real account |
+| Cycling pins, pin/unpin | 🟡 |
 | In-chat search with next/previous | 🟡 |
-| Link previews, replies (jump to original), forwards, via-bot, signatures, views, edited | 🟡 |
+| Link previews, views, edited, pinned marker | ✅ real account |
+| Replies (jump to original), forwards, via-bot, signatures | 🟡 |
 | Polls (vote/results), locations (open map on click), contacts, calls, dice | 🟡 |
-| Service messages (joins, pins, title changes…) | ✅ text tests / 🟡 UI |
+| Service messages (joins, pins, title changes…) | ✅ real account |
 | Translate message (Telegram translation) | 🟡 |
 | Report (server-driven reasons) | 🟡 |
 | Export chat as text | 🟡 |
@@ -75,8 +84,10 @@ Legend:
 ## Groups, channels, profiles
 | Feature | Status |
 |---|---|
-| Profile panel: bio/description, username, phone (per privacy), invite link, members with roles, shared media/files/links/music/voice | 🟡 |
-| Join / leave, mute bar for channels, join requests | 🟡 |
+| Profile panel: description, username, phone, notifications toggle, encryption note, shared tabs | ✅ real account |
+| Members with roles, invite link | 🟡 |
+| Channel read-only Mute bar; "can't send" state for deleted accounts | ✅ real account |
+| Join / leave, join requests | 🟡 |
 | Block / unblock, start secret chat | 🟡 |
 
 ## Notifications & settings
@@ -84,7 +95,8 @@ Legend:
 |---|---|
 | Windows toasts from TDLib's notification manager (respects Telegram mute rules); reply & mark-read from toast; click opens chat | 🟡 |
 | Taskbar overlay badge, flash, tray tooltip | 🟡 |
-| Settings: account, notifications (local + Telegram scope), privacy rules, blocked users, sessions, appearance, chat, data/storage, proxy, shortcuts (rebindable), language, advanced | 🟡 (local settings ✅) |
+| Settings: account profile, privacy rules, blocked users, accent/theme | ✅ real account |
+| Settings: sessions, notifications scope, data/storage, proxy, shortcuts | 🟡 |
 
 ## Not supported in this beta
 | Feature | Why / alternative |

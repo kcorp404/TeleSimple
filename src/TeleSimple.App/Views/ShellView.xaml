@@ -7,13 +7,14 @@
     <UserControl.Resources>
         <!-- Navigation rail entry -->
         <DataTemplate x:Key="RailTemplate" DataType="{x:Type vm:RailItem}">
-            <RadioButton Style="{StaticResource RailItem}" IsChecked="{Binding IsSelected, Mode=OneWay}" GroupName="rail"
-                         Command="{Binding DataContext.SelectRailCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}"
+            <RadioButton Style="{StaticResource RailItem}" IsChecked="{Binding IsSelected, Mode=TwoWay}" GroupName="rail" Click="RailItem_Click"
                          ToolTip="{Binding Label}" AutomationProperties.Name="{Binding Label}">
                 <StackPanel>
                     <Grid HorizontalAlignment="Center">
                         <TextBlock Text="{Binding Glyph}" FontFamily="{StaticResource IconFont}" FontSize="18" HorizontalAlignment="Center"
                                    Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}" />
+                        <Path Data="{Binding PathData}" Width="18" Height="18" Stretch="Uniform" StrokeThickness="1.3" StrokeLineJoin="Round"
+                              Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}" Visibility="{Binding HasPath, Converter={StaticResource Vis}}" />
                         <Border Style="{StaticResource Badge}" Height="16" MinWidth="16" Padding="4,0" CornerRadius="8" Margin="0,-7,-14,0"
                                 HorizontalAlignment="Right" VerticalAlignment="Top" Visibility="{Binding HasUnread, Converter={StaticResource Vis}}">
                             <TextBlock Text="{Binding Unread}" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource Text.OnAccent}" HorizontalAlignment="Center" VerticalAlignment="Center" />
@@ -190,12 +191,17 @@
 
             <!-- Chats -->
             <Grid Grid.Row="2" Visibility="{Binding Mode, Converter={StaticResource EqVis}, ConverterParameter=Chats}">
-                <ListBox x:Name="ChatListBox" Style="{StaticResource List.Plain}" ItemContainerStyle="{StaticResource ListItem.Row}"
+                <ListBox x:Name="ChatListBox" Style="{StaticResource List.Plain}"
                          ItemsSource="{Binding ChatList.Items}" ItemTemplate="{StaticResource ChatRowTemplate}"
                          SelectionMode="Single" SelectionChanged="ChatListBox_SelectionChanged" ContextMenuOpening="ChatListBox_ContextMenuOpening"
                          PreviewMouseLeftButtonDown="ChatListBox_PreviewMouseLeftButtonDown" PreviewMouseMove="ChatListBox_PreviewMouseMove" Drop="ChatListBox_Drop" AllowDrop="True"
                          ScrollViewer.ScrollChanged="ChatListBox_ScrollChanged" AutomationProperties.Name="Chats">
                     <ListBox.ContextMenu><ContextMenu /></ListBox.ContextMenu>
+                    <ListBox.ItemContainerStyle>
+                        <Style TargetType="ListBoxItem" BasedOn="{StaticResource ListItem.Row}">
+                            <Setter Property="AutomationProperties.Name" Value="{Binding Title}" />
+                        </Style>
+                    </ListBox.ItemContainerStyle>
                 </ListBox>
                 <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Margin="24" Visibility="{Binding ChatList.IsEmpty, Converter={StaticResource Vis}}">
                     <TextBlock Text="&#xE8BD;" Style="{StaticResource Icon}" FontSize="26" Foreground="{DynamicResource Text.Tertiary}" />

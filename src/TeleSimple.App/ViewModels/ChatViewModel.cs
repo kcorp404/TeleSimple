@@ -666,10 +666,11 @@ public sealed partial class ChatViewModel : ObservableObject, IDisposable
     // ---------------------------------------------------------------- in-chat search
 
     [RelayCommand]
-    private void ToggleSearch()
+    private void ToggleSearch() => IsSearchOpen = !IsSearchOpen;
+
+    partial void OnIsSearchOpenChanged(bool value)
     {
-        IsSearchOpen = !IsSearchOpen;
-        if (!IsSearchOpen) { SearchQuery = ""; SearchStatus = ""; _searchResults.Clear(); }
+        if (!value) { SearchQuery = ""; SearchStatus = ""; _searchResults.Clear(); }
     }
 
     [RelayCommand]

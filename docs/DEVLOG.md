@@ -63,3 +63,22 @@ the shipped artifact's data rather than runtime capture. Findings applied:
   light and dark themes and fails on XAML resource/template errors. Passes (0 failures).
 - Manual review of signed-in paths found and fixed: composer hidden when empty (binding resolved against
   the composer's own `CanSend`), media-only bubbles not using the overlay timestamp (empty captions).
+
+### Real-account verification (user signed in; read-only, nothing sent)
+Verified live: phone sign-in, chat list and folder counts, opening chats, channel rendering (pinned bar,
+links, link preview, reactions, views, edited/pinned markers, service messages, Mute bar), profile panel,
+Settings (account, privacy rules, blocked users), Saved Messages, global search, single-instance restore,
+session persistence. Sending/editing/uploading were deliberately not exercised on the user's account.
+
+Fixed during the pass:
+- Emoji drew as white silhouettes in dark theme: Emoji.Wpf tints colour glyphs with the inherited
+  foreground on the GPU path → emoji inlines now get their own black foreground (reproduced and verified
+  with an on-screen probe); emoji also inherit font size instead of freezing it.
+- Emoji matcher was cached before `EmojiData.Load()`; now loads on demand and is pre-warmed at idle.
+- Text inputs ~19 px too tall (scroll host reserved a scrollbar row) → minimal text-host template.
+- Reaction pills centred instead of left-aligned; Log-out card text overlapped its button; profile
+  encryption note clipped.
+- Rail action items (Saved/Settings) stayed highlighted; rail, settings navigation and header toggles
+  only worked via mouse commands → now driven by their selected/checked state, so keyboard and screen
+  readers (UI Automation) work. Chat rows, messages and settings sections got accessible names.
+- Saved Messages used a list glyph; now a drawn bookmark in the rail and avatar.

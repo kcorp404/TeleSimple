@@ -38,37 +38,37 @@
                 </Grid>
                 <TextBlock DockPanel.Dock="Bottom" Text="{Binding Version}" Style="{StaticResource Text.Caption}" Margin="8,10,0,0" />
                 <StackPanel>
-                    <RadioButton Style="{StaticResource NavItem}" GroupName="settings" IsChecked="{Binding Section, Converter={StaticResource Eq}, ConverterParameter=account, Mode=OneWay}" Command="{Binding ShowCommand}" CommandParameter="account">
+                    <RadioButton Style="{StaticResource NavItem}" GroupName="settings" IsChecked="{Binding Section, Converter={StaticResource Eq}, ConverterParameter=account, Mode=OneWay}" AutomationProperties.Name="My account" Checked="Nav_Checked" Tag="account">
                         <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE77B;" Style="{StaticResource Icon}" Margin="0,0,12,0" /><TextBlock Text="My account" /></StackPanel>
                     </RadioButton>
-                    <RadioButton Style="{StaticResource NavItem}" GroupName="settings" IsChecked="{Binding Section, Converter={StaticResource Eq}, ConverterParameter=notifications, Mode=OneWay}" Command="{Binding ShowCommand}" CommandParameter="notifications">
+                    <RadioButton Style="{StaticResource NavItem}" GroupName="settings" IsChecked="{Binding Section, Converter={StaticResource Eq}, ConverterParameter=notifications, Mode=OneWay}" AutomationProperties.Name="Notifications" Checked="Nav_Checked" Tag="notifications">
                         <StackPanel Orientation="Horizontal"><TextBlock Text="&#xEA8F;" Style="{StaticResource Icon}" Margin="0,0,12,0" /><TextBlock Text="Notifications" /></StackPanel>
                     </RadioButton>
-                    <RadioButton Style="{StaticResource NavItem}" GroupName="settings" IsChecked="{Binding Section, Converter={StaticResource Eq}, ConverterParameter=privacy, Mode=OneWay}" Command="{Binding ShowCommand}" CommandParameter="privacy">
+                    <RadioButton Style="{StaticResource NavItem}" GroupName="settings" IsChecked="{Binding Section, Converter={StaticResource Eq}, ConverterParameter=privacy, Mode=OneWay}" AutomationProperties.Name="Privacy" Checked="Nav_Checked" Tag="privacy">
                         <StackPanel Orientation="Horizontal"><TextBlock Text="&#xEA18;" Style="{StaticResource Icon}" Margin="0,0,12,0" /><TextBlock Text="Privacy" /></StackPanel>
                     </RadioButton>
-                    <RadioButton Style="{StaticResource NavItem}" GroupName="settings" IsChecked="{Binding Section, Converter={StaticResource Eq}, ConverterParameter=sessions, Mode=OneWay}" Command="{Binding ShowCommand}" CommandParameter="sessions">
+                    <RadioButton Style="{StaticResource NavItem}" GroupName="settings" IsChecked="{Binding Section, Converter={StaticResource Eq}, ConverterParameter=sessions, Mode=OneWay}" AutomationProperties.Name="Active sessions" Checked="Nav_Checked" Tag="sessions">
                         <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE7F8;" Style="{StaticResource Icon}" Margin="0,0,12,0" /><TextBlock Text="Active sessions" /></StackPanel>
                     </RadioButton>
-                    <RadioButton Style="{StaticResource NavItem}" GroupName="settings" IsChecked="{Binding Section, Converter={StaticResource Eq}, ConverterParameter=appearance, Mode=OneWay}" Command="{Binding ShowCommand}" CommandParameter="appearance">
+                    <RadioButton Style="{StaticResource NavItem}" GroupName="settings" IsChecked="{Binding Section, Converter={StaticResource Eq}, ConverterParameter=appearance, Mode=OneWay}" AutomationProperties.Name="Appearance" Checked="Nav_Checked" Tag="appearance">
                         <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE790;" Style="{StaticResource Icon}" Margin="0,0,12,0" /><TextBlock Text="Appearance" /></StackPanel>
                     </RadioButton>
-                    <RadioButton Style="{StaticResource NavItem}" GroupName="settings" IsChecked="{Binding Section, Converter={StaticResource Eq}, ConverterParameter=chat, Mode=OneWay}" Command="{Binding ShowCommand}" CommandParameter="chat">
+                    <RadioButton Style="{StaticResource NavItem}" GroupName="settings" IsChecked="{Binding Section, Converter={StaticResource Eq}, ConverterParameter=chat, Mode=OneWay}" AutomationProperties.Name="Chat settings" Checked="Nav_Checked" Tag="chat">
                         <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE8BD;" Style="{StaticResource Icon}" Margin="0,0,12,0" /><TextBlock Text="Chat settings" /></StackPanel>
                     </RadioButton>
-                    <RadioButton Style="{StaticResource NavItem}" GroupName="settings" IsChecked="{Binding Section, Converter={StaticResource Eq}, ConverterParameter=data, Mode=OneWay}" Command="{Binding ShowCommand}" CommandParameter="data">
+                    <RadioButton Style="{StaticResource NavItem}" GroupName="settings" IsChecked="{Binding Section, Converter={StaticResource Eq}, ConverterParameter=data, Mode=OneWay}" AutomationProperties.Name="Data and storage" Checked="Nav_Checked" Tag="data">
                         <StackPanel Orientation="Horizontal"><TextBlock Text="&#xEDA2;" Style="{StaticResource Icon}" Margin="0,0,12,0" /><TextBlock Text="Data and storage" /></StackPanel>
                     </RadioButton>
-                    <RadioButton Style="{StaticResource NavItem}" GroupName="settings" IsChecked="{Binding Section, Converter={StaticResource Eq}, ConverterParameter=network, Mode=OneWay}" Command="{Binding ShowCommand}" CommandParameter="network">
+                    <RadioButton Style="{StaticResource NavItem}" GroupName="settings" IsChecked="{Binding Section, Converter={StaticResource Eq}, ConverterParameter=network, Mode=OneWay}" AutomationProperties.Name="Network &amp; proxy" Checked="Nav_Checked" Tag="network">
                         <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE968;" Style="{StaticResource Icon}" Margin="0,0,12,0" /><TextBlock Text="Network &amp; proxy" /></StackPanel>
                     </RadioButton>
-                    <RadioButton Style="{StaticResource NavItem}" GroupName="settings" IsChecked="{Binding Section, Converter={StaticResource Eq}, ConverterParameter=shortcuts, Mode=OneWay}" Command="{Binding ShowCommand}" CommandParameter="shortcuts">
+                    <RadioButton Style="{StaticResource NavItem}" GroupName="settings" IsChecked="{Binding Section, Converter={StaticResource Eq}, ConverterParameter=shortcuts, Mode=OneWay}" AutomationProperties.Name="Keyboard shortcuts" Checked="Nav_Checked" Tag="shortcuts">
                         <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE765;" Style="{StaticResource Icon}" Margin="0,0,12,0" /><TextBlock Text="Keyboard shortcuts" /></StackPanel>
                     </RadioButton>
-                    <RadioButton Style="{StaticResource NavItem}" GroupName="settings" IsChecked="{Binding Section, Converter={StaticResource Eq}, ConverterParameter=language, Mode=OneWay}" Command="{Binding ShowCommand}" CommandParameter="language">
+                    <RadioButton Style="{StaticResource NavItem}" GroupName="settings" IsChecked="{Binding Section, Converter={StaticResource Eq}, ConverterParameter=language, Mode=OneWay}" AutomationProperties.Name="Language" Checked="Nav_Checked" Tag="language">
                         <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE774;" Style="{StaticResource Icon}" Margin="0,0,12,0" /><TextBlock Text="Language" /></StackPanel>
                     </RadioButton>
-                    <RadioButton Style="{StaticResource NavItem}" GroupName="settings" IsChecked="{Binding Section, Converter={StaticResource Eq}, ConverterParameter=advanced, Mode=OneWay}" Command="{Binding ShowCommand}" CommandParameter="advanced">
+                    <RadioButton Style="{StaticResource NavItem}" GroupName="settings" IsChecked="{Binding Section, Converter={StaticResource Eq}, ConverterParameter=advanced, Mode=OneWay}" AutomationProperties.Name="Advanced" Checked="Nav_Checked" Tag="advanced">
                         <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE713;" Style="{StaticResource Icon}" Margin="0,0,12,0" /><TextBlock Text="Advanced" /></StackPanel>
                     </RadioButton>
                 </StackPanel>
@@ -106,7 +106,7 @@
                     </Border>
                     <Border Style="{StaticResource Card}" Margin="0,16,0,0" Padding="20,14">
                         <Grid>
-                            <StackPanel>
+                            <StackPanel Margin="0,0,120,0">
                                 <TextBlock Text="Log out" FontWeight="SemiBold" />
                                 <TextBlock Style="{StaticResource Hint}" Text="Sign out of this account on this PC. Other devices stay signed in." />
                             </StackPanel>

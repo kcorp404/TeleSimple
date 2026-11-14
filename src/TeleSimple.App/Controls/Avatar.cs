@@ -13,6 +13,7 @@ public sealed class Avatar : Grid
     private readonly Ellipse _bg = new();
     private readonly Ellipse _photo = new() { Visibility = Visibility.Collapsed };
     private readonly TextBlock _text = new() { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, FontWeight = FontWeights.SemiBold };
+    private readonly Path _icon = new() { Stretch = Stretch.Uniform, Data = Geometry.Parse(Glyph.BookmarkPath), Visibility = Visibility.Collapsed, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
     private AvatarModel? _model;
 
     public static readonly DependencyProperty ModelProperty = DependencyProperty.Register(
@@ -29,6 +30,8 @@ public sealed class Avatar : Grid
         Children.Add(_bg);
         Children.Add(_text);
         Children.Add(_photo);
+        Children.Add(_icon);
+        _icon.SetResourceReference(Shape.FillProperty, "Text.OnAccent");
         _text.SetResourceReference(TextBlock.ForegroundProperty, "Avatar.Text");
         _text.SetResourceReference(TextBlock.FontFamilyProperty, "UiFont");
         SnapsToDevicePixels = true;
@@ -41,6 +44,7 @@ public sealed class Avatar : Grid
     {
         Width = Height = Size;
         _text.FontSize = Math.Max(10, Size * 0.38);
+        _icon.Width = _icon.Height = Size * 0.42;
     }
 
     private void OnModelChanged(AvatarModel? old, AvatarModel? model)
@@ -56,15 +60,15 @@ public sealed class Avatar : Grid
     private void Render()
     {
         var m = _model;
+        _icon.Visibility = Visibility.Collapsed;
         if (m == null) { _photo.Visibility = Visibility.Collapsed; _text.Text = ""; return; }
         switch (m.Kind)
         {
             case AvatarKind.SavedMessages:
                 _bg.SetResourceReference(Shape.FillProperty, "Accent");
-                _text.SetResourceReference(TextBlock.FontFamilyProperty, "IconFont");
-                _text.Text = Glyph.Bookmark;
-                _text.FontWeight = FontWeights.Normal;
+                _text.Text = "";
                 _photo.Visibility = Visibility.Collapsed;
+                _icon.Visibility = Visibility.Visible;
                 return;
             case AvatarKind.Deleted:
                 _bg.SetResourceReference(Shape.FillProperty, "Badge.Muted");

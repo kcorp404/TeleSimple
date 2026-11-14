@@ -77,6 +77,9 @@ public static class Ext
 
 public static class Glyph
 {
+    /// <summary>Ribbon bookmark (Saved Messages); the icon font has no outline bookmark.</summary>
+    public const string BookmarkPath = "M3,1 H13 A1.5,1.5 0 0 1 14.5,2.5 V16.5 L8,12.4 L1.5,16.5 V2.5 A1.5,1.5 0 0 1 3,1 Z";
+
     public const string Search = "";
     public const string Settings = "";
     public const string People = "";

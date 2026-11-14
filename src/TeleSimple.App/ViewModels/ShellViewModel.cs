@@ -22,6 +22,8 @@ public sealed partial class RailItem : ObservableObject
     public ChatFilter Filter { get; init; }
     public ListMode Mode { get; init; } = ListMode.Chats;
     public bool IsAction { get; init; }
+    public string? PathData { get; init; }
+    public bool HasPath => PathData != null;
     [ObservableProperty] private int _unread;
     [ObservableProperty] private bool _isSelected;
     public bool HasUnread => Unread > 0;
@@ -119,7 +121,7 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
         RailTop.Add(new RailItem { Key = "groups", Label = "Groups", Glyph = Glyph.People, Filter = ChatFilter.Groups });
         RailTop.Add(new RailItem { Key = "channels", Label = "Channels", Glyph = Glyph.Megaphone, Filter = ChatFilter.Channels });
         RailTop.Add(new RailItem { Key = "unread", Label = "Unread", Glyph = Glyph.Mail, Filter = ChatFilter.Unread });
-        RailBottom.Add(new RailItem { Key = "saved", Label = "Saved", Glyph = Glyph.Bookmark, IsAction = true });
+        RailBottom.Add(new RailItem { Key = "saved", Label = "Saved", Glyph = "", PathData = Glyph.BookmarkPath, IsAction = true });
         RailBottom.Add(new RailItem { Key = "archive", Label = "Archive", Glyph = Glyph.Archive, ListKey = ChatListKey.Archive });
         RailBottom.Add(new RailItem { Key = "contacts", Label = "Contacts", Glyph = Glyph.Contact, Mode = ListMode.Contacts });
         RailBottom.Add(new RailItem { Key = "calls", Label = "Calls", Glyph = Glyph.Phone, Mode = ListMode.Calls });
@@ -128,6 +130,7 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
         session.Cache.FoldersChanged += () => AppHost.Current.Post(BuildFolders);
         session.Cache.UnreadCountsChanged += _ => ScheduleCounts();
         session.Cache.UserChanged += id => { if (id == session.Cache.MyUserId) AppHost.Current.Post(RefreshMe); };
+        foreach (var r in RailTop.Concat(RailBottom)) HookRail(r);
         BuildFolders();
         RefreshMe();
         RefreshAccounts();
@@ -157,19 +160,29 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
             Accounts.Add(new AccountItem { Info = a, IsActive = a.Slot == _session.Slot });
     }
 
+    private bool _selectingRail;
+
+    private void HookRail(RailItem item) => item.PropertyChanged += (_, e) =>
+    {
+        if (e.PropertyName == nameof(RailItem.IsSelected) && item.IsSelected && !_selectingRail && item != SelectedRail)
+            _ = SelectRail(item);
+    };
+
     private void BuildFolders()
     {
         var selectedKey = SelectedRail?.Key;
         RailFolders.Clear();
         foreach (var f in _session.Cache.Folders)
         {
-            RailFolders.Add(new RailItem
+            var folderItem = new RailItem
             {
                 Key = "folder:" + f.Id,
                 Label = f.Name?.Text?.Text ?? "Folder",
                 Glyph = Glyph.Folder,
                 ListKey = ChatListKey.Folder(f.Id),
-            });
+            };
+            HookRail(folderItem);
+            RailFolders.Add(folderItem);
         }
         if (selectedKey?.StartsWith("folder:", StringComparison.Ordinal) == true)
         {
@@ -222,9 +235,20 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
     public async Task SelectRail(RailItem? item)
     {
         if (item == null) return;
-        if (item.Key == "saved") { await OpenSavedMessagesAsync(); return; }
-        if (item.Key == "settings") { OpenSettings(); return; }
+        if (item.IsAction)
+        {
+            // Saved/Settings are actions, not list modes: keep the current list highlighted.
+            _selectingRail = true;
+            item.IsSelected = false;
+            if (SelectedRail != null) { SelectedRail.IsSelected = false; SelectedRail.IsSelected = true; }
+            _selectingRail = false;
+            if (item.Key == "saved") await OpenSavedMessagesAsync();
+            else OpenSettings();
+            return;
+        }
+        _selectingRail = true;
         foreach (var r in RailTop.Concat(RailFolders).Concat(RailBottom)) r.IsSelected = r == item;
+        _selectingRail = false;
         SelectedRail = item;
         Mode = item.Mode;
         SearchQuery = "";

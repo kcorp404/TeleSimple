@@ -18,6 +18,11 @@ public partial class SettingsView : UserControl
 
     private SettingsViewModel? Vm => DataContext as SettingsViewModel;
 
+    private void Nav_Checked(object sender, RoutedEventArgs e)
+    {
+        if (Vm != null && sender is FrameworkElement { Tag: string section } && Vm.Section != section) Vm.Section = section;
+    }
+
     private void Theme_Click(object sender, RoutedEventArgs e)
     {
         if (Vm != null && sender is FrameworkElement { Tag: string t } && int.TryParse(t, out var i)) Vm.ThemeIndex = i;

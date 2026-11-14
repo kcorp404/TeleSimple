@@ -289,6 +289,12 @@ public partial class ShellView : UserControl
         if (_vm != null) _vm.SearchQuery = "";
     }
 
+    /// <summary>Re-clicking an already selected action item (Saved/Settings) must still act.</summary>
+    private void RailItem_Click(object sender, RoutedEventArgs e)
+    {
+        if (_vm != null && (sender as FrameworkElement)?.DataContext is RailItem { IsAction: true } item) _ = _vm.SelectRail(item);
+    }
+
     // ---------------------------------------------------------------- menus
 
     private void ComposeButton_Click(object sender, RoutedEventArgs e)

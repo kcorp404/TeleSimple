@@ -69,10 +69,10 @@
                           Command="{Binding ToggleMuteCommand}" />
 
                 <Border Margin="0,12,0,0" Padding="12,10" CornerRadius="10" Background="{DynamicResource Bg.Input}" Visibility="{Binding EncryptionNote, Converter={StaticResource Vis}}">
-                    <StackPanel Orientation="Horizontal">
-                        <TextBlock Text="&#xE72E;" Style="{StaticResource Icon}" FontSize="13" VerticalAlignment="Top" Margin="0,2,10,0" />
-                        <TextBlock Text="{Binding EncryptionNote}" Style="{StaticResource Text.Caption}" TextWrapping="Wrap" MaxWidth="240" LineHeight="17" />
-                    </StackPanel>
+                    <DockPanel>
+                        <TextBlock Text="&#xE72E;" Style="{StaticResource Icon}" FontSize="13" VerticalAlignment="Top" Margin="0,2,10,0" DockPanel.Dock="Left" />
+                        <TextBlock Text="{Binding EncryptionNote}" Style="{StaticResource Text.Caption}" TextWrapping="Wrap" LineHeight="17" />
+                    </DockPanel>
                 </Border>
 
                 <!-- Actions -->

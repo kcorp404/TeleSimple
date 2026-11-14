@@ -36,7 +36,26 @@ public static class RichText
     public static void SetTrailingSpace(DependencyObject o, int v) => o.SetValue(TrailingSpaceProperty, v);
 
     private static Regex? _emoji;
-    private static Regex EmojiRegex => _emoji ??= Emoji.Wpf.EmojiData.MatchOne ?? new Regex("(?!)");
+    private static readonly Regex NeverMatches = new("(?!)");
+
+    /// <summary>Emoji.Wpf builds its matcher in EmojiData.Load(); never cache a fallback before that.</summary>
+    private static Regex EmojiRegex
+    {
+        get
+        {
+            if (_emoji != null) return _emoji;
+            if (Emoji.Wpf.EmojiData.MatchOne == null)
+            {
+                try { Emoji.Wpf.EmojiData.Load(); }
+                catch (Exception ex) { Core.Diagnostics.Log.Warn("emoji", "Emoji data failed to load", ex); return NeverMatches; }
+            }
+            return _emoji = Emoji.Wpf.EmojiData.MatchOne ?? NeverMatches;
+        }
+    }
+
+    private static int _fallbacks;
+
+    public static void Warm() => _ = EmojiRegex;
 
     private static void RebuildPlain(TextBlock? tb, string? text)
     {
@@ -169,7 +188,18 @@ public static class RichText
             if (m.Index > last) inlines.Add(new Run(text[last..m.Index]));
             try
             {
-                inlines.Add(new Emoji.Wpf.EmojiInline { Text = m.Value, FontSize = host?.FontSize ?? 14, BaselineAlignment = BaselineAlignment.Center });
+                if (Emoji.Wpf.EmojiData.Typeface?.CanRender(m.Value) == false)
+                {
+                    if (_fallbacks++ < 5) Core.Diagnostics.Log.Info("emoji", $"fallback for U+{string.Join(" U+", m.Value.EnumerateRunes().Select(r => r.Value.ToString("X")))}");
+                    inlines.Add(new Run(m.Value));
+                }
+                else
+                {
+                    // Emoji.Wpf tints colour glyphs with the inherited foreground on the GPU path, which turns
+                    // emoji into white silhouettes in dark theme. A black foreground leaves the colours intact.
+                    // Font size is inherited (not frozen) so emoji scale with the surrounding text.
+                    inlines.Add(new Emoji.Wpf.EmojiInline { Text = m.Value, Foreground = Brushes.Black, BaselineAlignment = BaselineAlignment.Center });
+                }
             }
             catch (Exception)
             {

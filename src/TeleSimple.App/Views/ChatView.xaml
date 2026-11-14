@@ -251,7 +251,7 @@
                                     <ContentControl Content="{Binding}" Style="{StaticResource BodyHost}" />
                                     <TextBlock Foreground="{DynamicResource Text.Tertiary}" FontSize="{DynamicResource Font.Small}" Visibility="{Binding ViaBot, Converter={StaticResource Vis}}" Text="{Binding ViaBot}" />
                                     <ItemsControl ItemsSource="{Binding Reactions}" Margin="0,6,0,14" Visibility="{Binding HasReactions, Converter={StaticResource Vis}}">
-                                        <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel MaxWidth="380" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                                        <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel MaxWidth="380" HorizontalAlignment="Left" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
                                         <ItemsControl.ItemTemplate>
                                             <DataTemplate DataType="{x:Type vm:ReactionItem}">
                                                 <Button x:Name="Pill" Style="{StaticResource Btn.Base}" Padding="8,2" Margin="0,0,4,4" ui:Ext.CornerRadius="12" Background="{DynamicResource Bg.Hover}"
@@ -395,8 +395,8 @@
                     <TextBlock x:Name="Subtitle" Text="{Binding Subtitle}" Style="{StaticResource Text.Caption}" FontSize="12.5" TextTrimming="CharacterEllipsis" />
                 </StackPanel>
                 <StackPanel Grid.Column="3" Orientation="Horizontal">
-                    <ToggleButton Style="{StaticResource Btn.Toggle}" Content="&#xE721;" IsChecked="{Binding IsSearchOpen, Mode=OneWay}" Command="{Binding ToggleSearchCommand}" ToolTip="Search in chat (Ctrl+F)" AutomationProperties.Name="Search in chat" />
-                    <ToggleButton Style="{StaticResource Btn.Toggle}" Content="&#xE946;" IsChecked="{Binding Shell.IsInfoOpen, Mode=OneWay}" Command="{Binding ToggleInfoCommand}" ToolTip="Profile" Margin="4,0" AutomationProperties.Name="Profile" />
+                    <ToggleButton Style="{StaticResource Btn.Toggle}" Content="&#xE721;" IsChecked="{Binding IsSearchOpen, Mode=TwoWay}" ToolTip="Search in chat (Ctrl+F)" AutomationProperties.Name="Search in chat" />
+                    <ToggleButton Style="{StaticResource Btn.Toggle}" Content="&#xE946;" IsChecked="{Binding Shell.IsInfoOpen, Mode=TwoWay}" ToolTip="Profile" Margin="4,0" AutomationProperties.Name="Profile" />
                     <Button x:Name="MoreButton" Style="{StaticResource Btn.Icon}" Content="&#xE712;" Click="More_Click" ToolTip="More" AutomationProperties.Name="More actions" />
                 </StackPanel>
             </Grid>

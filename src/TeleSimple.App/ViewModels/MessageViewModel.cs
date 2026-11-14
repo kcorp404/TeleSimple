@@ -14,11 +14,13 @@ public sealed class DateSeparatorItem(DateTime date) : TimelineItem
 {
     public DateTime Date { get; } = date;
     public string Text => Formatting.DayHeader(Date, DateTimeOffset.Now);
+    public override string ToString() => Text;
 }
 
 public sealed class UnreadSeparatorItem : TimelineItem
 {
     public string Text => "Unread messages";
+    public override string ToString() => Text;
 }
 
 public enum MessageKind { Text, Photo, Video, Animation, Sticker, VideoNote, Document, Audio, Voice, Album, Location, Contact, Poll, Call, Service, Dice, Unsupported }
@@ -510,6 +512,8 @@ public sealed partial class MessageViewModel : TimelineItem
         if (ShowAvatar && SenderAvatar == null) SenderAvatar = AvatarModel.ForSender(_session, Message.SenderId);
     }
 
+    public override string ToString() => $"{(IsOutgoing ? "You" : SenderName)}, {Time}: {PlainText()}";
+
     public string PlainText()
     {
         if (Kind == MessageKind.Service) return ServiceText;
@@ -540,6 +544,7 @@ public sealed partial class MessageViewModel : TimelineItem
     {
         text = text.Trim();
         if (text.Length == 0 || text.Length > 40) return null;
+        Controls.RichText.Warm();
         var data = Emoji.Wpf.EmojiData.MatchOne;
         if (data == null) return null;
         var count = 0;

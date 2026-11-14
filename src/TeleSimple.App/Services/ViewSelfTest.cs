@@ -75,6 +75,52 @@ public static class ViewSelfTest
             failures++;
             Log.Error("selftest", "dialog failed", ex);
         }
+        try
+        {
+            var tb = new TextBlock();
+            Controls.RichText.SetPlain(tb, "Hi 😀 👍🏽 ❤️ 👨‍👩‍👧");
+            var kinds = string.Join(",", tb.Inlines.Select(i => i.GetType().Name));
+            Log.Info("selftest", $"emoji: matcher={(Emoji.Wpf.EmojiData.MatchOne != null)} typeface={(Emoji.Wpf.EmojiData.Typeface != null)} inlines=[{kinds}]");
+            var probe = Environment.GetEnvironmentVariable("TELESIMPLE_EMOJI_PROBE");
+            if (!string.IsNullOrEmpty(probe))
+            {
+                tb.FontSize = 28;
+                var panel = new StackPanel { Background = System.Windows.Media.Brushes.White };
+                panel.Children.Add(tb);
+                var dark = new TextBlock { FontSize = 28, Foreground = System.Windows.Media.Brushes.White, Background = System.Windows.Media.Brushes.Black };
+                Controls.RichText.SetPlain(dark, "dark 😀 👍🏽 ❤️");
+                panel.Children.Add(dark);
+                var styled = new TextBlock { FontSize = 28 };
+                styled.SetResourceReference(FrameworkElement.StyleProperty, "Text.Title");
+                Controls.RichText.SetPlain(styled, "styled 😀 👍🏽 ❤️");
+                panel.Children.Add(styled);
+                var direct = new Emoji.Wpf.TextBlock { Text = "lib 😀 👍🏽 ❤️", FontSize = 28 };
+                panel.Children.Add(direct);
+                panel.Measure(new Size(600, 200)); panel.Arrange(new Rect(0, 0, 600, 200));
+                var rtb = new System.Windows.Media.Imaging.RenderTargetBitmap(600, 200, 96, 96, System.Windows.Media.PixelFormats.Pbgra32);
+                rtb.Render(panel);
+                var enc = new System.Windows.Media.Imaging.PngBitmapEncoder();
+                enc.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(rtb));
+                using (var fs = System.IO.File.Create(probe)) enc.Save(fs);
+                if (Environment.GetEnvironmentVariable("TELESIMPLE_EMOJI_WINDOW") == "1")
+                {
+                    panel.Children.Clear();
+                    var w2 = new TextBlock { FontSize = 28 }; Controls.RichText.SetPlain(w2, "screen 😀 👍🏽 ❤️");
+                    var w3 = new TextBlock { FontSize = 28, Foreground = System.Windows.Media.Brushes.White, Background = System.Windows.Media.Brushes.Black }; Controls.RichText.SetPlain(w3, "screen dark 😀 👍🏽 ❤️");
+                    var win = new Window { Title = "EmojiProbe", Width = 600, Height = 200, Content = new StackPanel { Children = { w2, w3 } } };
+                    win.Show();
+                    var until = DateTime.Now.AddSeconds(6);
+                    while (DateTime.Now < until) { System.Windows.Threading.Dispatcher.CurrentDispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.Background); Thread.Sleep(50); }
+                    win.Close();
+                }
+            }
+            if (!kinds.Contains("EmojiInline")) { failures++; Log.Error("selftest", "emoji not rendered as colour inlines", null); }
+        }
+        catch (Exception ex)
+        {
+            failures++;
+            Log.Error("selftest", "emoji probe failed", ex);
+        }
         Log.Info("selftest", $"finished with {failures} failure(s)");
         Log.Flush();
         return failures;
