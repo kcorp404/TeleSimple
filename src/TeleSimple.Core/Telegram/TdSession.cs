@@ -142,7 +142,7 @@ public sealed partial class TdSession : IAsyncDisposable
         var snapshot = AuthSnapshot.From(state);
         if (snapshot == Auth) return;
         Auth = snapshot;
-        Log.Info("auth", $"Authorization stage: {snapshot.Stage}");
+        Log.Info("auth", $"Authorization stage: {snapshot.Stage}" + (snapshot.CodeLength > 0 ? $" (code length {snapshot.CodeLength})" : ""));
         if (snapshot.Stage == AuthStage.Ready) _ = ApplyRuntimeOptionsAsync();
         if (snapshot.Stage == AuthStage.Closed) _closed.TrySetResult();
         AuthChanged?.Invoke(snapshot);

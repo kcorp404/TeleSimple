@@ -519,7 +519,8 @@
 
                 <Grid Visibility="{Binding SelectionMode, Converter={StaticResource NotVis}}">
                     <!-- Composer -->
-                    <StackPanel Visibility="{Binding CanSend, Converter={StaticResource Vis}}" DataContext="{Binding Composer}">
+                    <Grid Visibility="{Binding CanSend, Converter={StaticResource Vis}}">
+                    <StackPanel DataContext="{Binding Composer}">
                         <Grid Margin="16,8,12,0" Visibility="{Binding HasContext, Converter={StaticResource Vis}}">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="Auto" />
@@ -552,6 +553,7 @@
                                     Command="{Binding SendCommand}" ToolTip="Send (right-click for more options)" MouseRightButtonUp="Send_RightClick" AutomationProperties.Name="Send" />
                         </Grid>
                     </StackPanel>
+                    </Grid>
 
                     <!-- Join / channel / blocked -->
                     <Button Style="{StaticResource Btn.Ghost}" Content="Join" FontWeight="SemiBold" Foreground="{DynamicResource Accent}" HorizontalAlignment="Stretch" Height="52" ui:Ext.CornerRadius="0"

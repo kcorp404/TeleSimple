@@ -22,7 +22,7 @@ public sealed partial class ComposerViewModel : ObservableObject, IDisposable
     private bool _loadingDraft;
     private string _savedDraft = "";
 
-    [ObservableProperty] [NotifyPropertyChangedFor(nameof(CanSend), nameof(ShowSendButton))] private string _text = "";
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(HasText), nameof(ShowSendButton))] private string _text = "";
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(HasContext), nameof(ContextTitle), nameof(ContextText))] private MessageViewModel? _replyTo;
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(HasContext), nameof(ContextTitle), nameof(ContextText), nameof(ShowSendButton))] private MessageViewModel? _editing;
     [ObservableProperty] private bool _isSending;
@@ -36,8 +36,8 @@ public sealed partial class ComposerViewModel : ObservableObject, IDisposable
         LoadDraft();
     }
 
-    public bool CanSend => Text.Trim().Length > 0;
-    public bool ShowSendButton => CanSend || Editing != null;
+    public bool HasText => Text.Trim().Length > 0;
+    public bool ShowSendButton => HasText || Editing != null;
     public bool HasContext => ReplyTo != null || Editing != null;
     public string ContextTitle => Editing != null ? "Edit message" : ReplyTo != null ? $"Reply to {(ReplyTo.IsOutgoing ? "yourself" : ReplyTo.SenderName)}" : "";
     public string ContextText => MessagePreview.OneLine((Editing ?? ReplyTo)?.PlainText() ?? "");

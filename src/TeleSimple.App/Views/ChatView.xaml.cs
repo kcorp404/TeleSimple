@@ -518,7 +518,7 @@ public partial class ChatView : UserControl
 
     private void Send_RightClick(object sender, MouseButtonEventArgs e)
     {
-        if (_vm == null || !_vm.Composer.CanSend) return;
+        if (_vm == null || !_vm.Composer.HasText) return;
         e.Handled = true;
         var c = _vm.Composer;
         var menu = new ContextMenu { PlacementTarget = SendButton, Placement = PlacementMode.Top };

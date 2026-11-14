@@ -50,3 +50,16 @@ the shipped artifact's data rather than runtime capture. Findings applied:
 ### Measurements (Release, self-contained, R2R, this machine)
 - Cold start to window: ~0.7 s. Private memory at the sign-in screen: ~100 MB. Idle CPU: <0.5 %.
 - Installer 68 MB; installed size 253 MB (self-contained .NET + TDLib).
+
+### End-to-end attempt on Telegram's test data centre
+- Launched the real UI with `TELESIMPLE_TEST_DC=1` and TDLib's published sample API id, driven by
+  Windows UI Automation. Verified against Telegram's servers: phone submission → `authorizationStateWaitCode`
+  (code length 5), wrong code → "That code is incorrect", "Wrong number?" back-navigation, and session
+  persistence across an app restart (resumed at the code step).
+- The documented test code (DC digit ×5) was rejected with `PHONE_CODE_INVALID` on DC 1 and DC 2. Telegram
+  disabled test-DC test accounts in 2025 (tdlib/td#3083, #3564); a real phone number is now required.
+  Signed-in screens therefore still need a real-account pass (docs/TESTING.md).
+- Added `TeleSimple.exe --selftest-views`: instantiates every view, message/media template and dialog in
+  light and dark themes and fails on XAML resource/template errors. Passes (0 failures).
+- Manual review of signed-in paths found and fixed: composer hidden when empty (binding resolved against
+  the composer's own `CanSend`), media-only bubbles not using the overlay timestamp (empty captions).

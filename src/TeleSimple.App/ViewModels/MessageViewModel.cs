@@ -331,17 +331,17 @@ public sealed partial class MessageViewModel : TimelineItem
             case TdApi.MessageContent.MessagePhoto p:
                 Kind = MessageKind.Photo;
                 Media = new MediaModel(_session, m.ChatId, m.Id, MediaKind.Photo, p, AutoDownloadAllowed(p));
-                Text = p.Caption;
+                Text = NonEmpty(p.Caption);
                 break;
             case TdApi.MessageContent.MessageVideo v:
                 Kind = MessageKind.Video;
                 Media = new MediaModel(_session, m.ChatId, m.Id, MediaKind.Video, v, AutoDownloadAllowed(v));
-                Text = v.Caption;
+                Text = NonEmpty(v.Caption);
                 break;
             case TdApi.MessageContent.MessageAnimation a:
                 Kind = MessageKind.Animation;
                 Media = new MediaModel(_session, m.ChatId, m.Id, MediaKind.Animation, a, AutoDownloadAllowed(a));
-                Text = a.Caption;
+                Text = NonEmpty(a.Caption);
                 break;
             case TdApi.MessageContent.MessageSticker s:
                 Kind = MessageKind.Sticker;
@@ -354,17 +354,17 @@ public sealed partial class MessageViewModel : TimelineItem
             case TdApi.MessageContent.MessageDocument d:
                 Kind = MessageKind.Document;
                 Document = new DocumentModel(_session, m.ChatId, m.Id, d, AutoDownloadAllowed(d));
-                Text = d.Caption;
+                Text = NonEmpty(d.Caption);
                 break;
             case TdApi.MessageContent.MessageAudio au:
                 Kind = MessageKind.Audio;
                 Document = new DocumentModel(_session, m.ChatId, m.Id, au, AutoDownloadAllowed(au));
-                Text = au.Caption;
+                Text = NonEmpty(au.Caption);
                 break;
             case TdApi.MessageContent.MessageVoiceNote vo:
                 Kind = MessageKind.Voice;
                 Document = new DocumentModel(_session, m.ChatId, m.Id, vo, true);
-                Text = vo.Caption;
+                Text = NonEmpty(vo.Caption);
                 break;
             case TdApi.MessageContent.MessageAnimatedEmoji ae:
                 Kind = MessageKind.Text;
@@ -530,6 +530,8 @@ public sealed partial class MessageViewModel : TimelineItem
             $"https://www.openstreetmap.org/?mlat={lat.ToString(System.Globalization.CultureInfo.InvariantCulture)}&mlon={lon.ToString(System.Globalization.CultureInfo.InvariantCulture)}",
         _ => null,
     };
+
+    private static TdApi.FormattedText? NonEmpty(TdApi.FormattedText? t) => string.IsNullOrEmpty(t?.Text) ? null : t;
 
     private static string Truncate(string s, int n) => s.Length <= n ? s : s[..n] + "…";
 

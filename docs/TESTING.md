@@ -11,6 +11,12 @@ scope mute fallback; message previews and service texts; error mapping (flood wa
 settings persistence and corruption recovery; DPAPI secrets; API credential validation; account
 registry; log redaction; long-message splitting; voice waveform decoding.
 
+## View self-test
+```bash
+TeleSimple.exe --selftest-views
+```
+Exit code is the number of views/templates that failed to load (details in the log).
+
 ## Manual checklist (requires a real Telegram account)
 Run with a fresh data folder to also test first-run: `set TELESIMPLE_HOME=%TEMP%\ts-test`.
 

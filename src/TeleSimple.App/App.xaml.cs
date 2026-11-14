@@ -50,6 +50,12 @@ public partial class App : Application
         var host = new AppHost(paths, settings, Dispatcher);
         host.Theme.Apply();
 
+        if (e.Args.Contains("--selftest-views"))
+        {
+            Shutdown(ViewSelfTest.Run());
+            return;
+        }
+
         var vm = new MainViewModel();
         var window = new MainWindow { DataContext = vm };
         MainWindow = window;
@@ -57,6 +63,8 @@ public partial class App : Application
         var startHidden = e.Args.Contains("--autostart") && settings.Current.StartMinimized;
         if (!startHidden) window.Show();
         _ = host.StartAsync();
+        // Emoji.Wpf parses its emoji tables on first use; do it when idle rather than on first chat render.
+        Dispatcher.BeginInvoke(() => _ = Emoji.Wpf.EmojiData.MatchOne, DispatcherPriority.ApplicationIdle);
     }
 
     private void OnUnhandled(object sender, DispatcherUnhandledExceptionEventArgs e)
