@@ -107,6 +107,9 @@
                 <DataTrigger Binding="{Binding Delivery}" Value="Failed">
                     <Setter TargetName="Delivery" Property="Foreground" Value="{DynamicResource Danger}" />
                 </DataTrigger>
+                <DataTrigger Binding="{Binding Delivery}" Value="Delivered">
+                    <Setter TargetName="Delivery" Property="Foreground" Value="{DynamicResource Text.Tertiary}" />
+                </DataTrigger>
                 <DataTrigger Binding="{Binding Delivery}" Value="Pending">
                     <Setter TargetName="Delivery" Property="Foreground" Value="{DynamicResource Text.Tertiary}" />
                 </DataTrigger>

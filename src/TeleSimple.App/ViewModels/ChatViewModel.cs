@@ -122,6 +122,7 @@ public sealed partial class ChatViewModel : ObservableObject, IDisposable
         c.MessageInteractionChanged += OnInteraction;
         c.MessagePinnedChanged += OnPinned;
         c.MessagesDeleted += OnDeleted;
+        if (session is Core.WhatsApp.WaSession wa) wa.OlderHistoryArrived += OnOlderHistoryArrived;
         c.ChatChanged += OnChatChanged;
         c.UserStatusChanged += OnUserStatus;
         c.UserChanged += OnUserStatus;
@@ -291,6 +292,18 @@ public sealed partial class ChatViewModel : ObservableObject, IDisposable
         {
             IsLoading = false;
         }
+    }
+
+    /// <summary>WhatsApp's phone answered an older-history request: allow paging up again.</summary>
+    private void OnOlderHistoryArrived(long chatId)
+    {
+        if (chatId != ChatId) return;
+        AppHost.Current.Post(() =>
+        {
+            if (_disposed) return;
+            _hasOlder = true;
+            _ = LoadOlderAsync();
+        });
     }
 
     public async Task LoadOlderAsync()
@@ -901,6 +914,7 @@ public sealed partial class ChatViewModel : ObservableObject, IDisposable
         c.MessageInteractionChanged -= OnInteraction;
         c.MessagePinnedChanged -= OnPinned;
         c.MessagesDeleted -= OnDeleted;
+        if (_session is Core.WhatsApp.WaSession wa) wa.OlderHistoryArrived -= OnOlderHistoryArrived;
         c.ChatChanged -= OnChatChanged;
         c.UserStatusChanged -= OnUserStatus;
         c.UserChanged -= OnUserStatus;

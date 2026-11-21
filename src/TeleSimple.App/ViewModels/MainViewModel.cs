@@ -145,7 +145,9 @@ public sealed partial class MainViewModel : ObservableObject
         {
             _session.Cache.ConnectionStateChanged -= OnConnectionState;
             _session.Cache.ServiceNotification -= OnServiceNotification;
+            if (_session is Core.WhatsApp.WaSession oldWa) oldWa.BannerChanged -= OnBanner;
         }
+        _banner = null;
         _shell?.Dispose();
         _shell = null;
         _auth = null;
@@ -155,6 +157,7 @@ public sealed partial class MainViewModel : ObservableObject
         {
             session.Cache.ConnectionStateChanged += OnConnectionState;
             session.Cache.ServiceNotification += OnServiceNotification;
+            if (session is Core.WhatsApp.WaSession wa) wa.BannerChanged += OnBanner;
             Content = new LoadingViewModel();
         }
     }
@@ -167,8 +170,25 @@ public sealed partial class MainViewModel : ObservableObject
         Notify(text.Length > 300 ? text[..300] + "…" : text, isError: u.Type?.StartsWith("AUTH_KEY_DROP", StringComparison.Ordinal) == true);
     }
 
+    private string? _banner;
+
+    /// <summary>WhatsApp connection problems that need the user (another client took over, restrictions).</summary>
+    private void OnBanner(Core.WhatsApp.WaSession wa) => AppHost.Current.Post(() =>
+    {
+        if (wa != _session) return;
+        _banner = wa.Banner;
+        if (_banner != null)
+        {
+            (ConnectionText, IsConnectionWarning) = (_banner, true);
+            if (wa.BannerCanReconnect) Notify(_banner, isError: true, actionLabel: "Use here", action: wa.Reconnect);
+            else Notify(_banner, isError: true);
+        }
+        else OnConnectionState(wa.Cache.ConnectionState);
+    });
+
     private void OnConnectionState(TdApi.ConnectionState state) => AppHost.Current.Post(() =>
     {
+        if (_banner != null) return; // a persistent problem stays visible until it's resolved
         (ConnectionText, IsConnectionWarning) = state switch
         {
             TdApi.ConnectionState.ConnectionStateWaitingForNetwork => ("Waiting for network…", true),

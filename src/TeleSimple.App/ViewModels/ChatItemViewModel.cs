@@ -5,7 +5,7 @@ using TeleSimple.Core.Telegram;
 
 namespace TeleSimple.ViewModels;
 
-public enum DeliveryState { None, Pending, Sent, Read, Failed }
+public enum DeliveryState { None, Pending, Sent, Delivered, Read, Failed }
 
 /// <summary>One row of the chat list. Refreshed from the cached TDLib chat on every relevant update.</summary>
 public sealed partial class ChatItemViewModel : ObservableObject
@@ -100,7 +100,9 @@ public sealed partial class ChatItemViewModel : ObservableObject
                 {
                     TdApi.MessageSendingState.MessageSendingStatePending => DeliveryState.Pending,
                     TdApi.MessageSendingState.MessageSendingStateFailed => DeliveryState.Failed,
-                    _ => last.Id <= chat.LastReadOutboxMessageId ? DeliveryState.Read : DeliveryState.Sent,
+                    _ => last.Id <= chat.LastReadOutboxMessageId ? DeliveryState.Read
+                        : _session is Core.WhatsApp.WaSession wa && last.Id <= wa.LastDeliveredOf(chat.Id) ? DeliveryState.Delivered
+                        : DeliveryState.Sent,
                 }
                 : DeliveryState.None;
         }

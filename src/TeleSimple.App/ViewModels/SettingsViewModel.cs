@@ -196,6 +196,16 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
     public bool SendWithEnter { get => S.SendWithEnter; set { S.SendWithEnter = value; Save(); } }
     public bool SpellCheck { get => S.SpellCheck; set { S.SpellCheck = value; Save(); } }
     public bool LinkPreviews { get => S.LinkPreviews; set { S.LinkPreviews = value; Save(); } }
+    public bool QuietRepeats
+    {
+        get => S.WhatsAppQuietRepeats;
+        set
+        {
+            S.WhatsAppQuietRepeats = value;
+            Save();
+            if (_session is Core.WhatsApp.WaSession wa) wa.QuietRepeatNotifications = value;
+        }
+    }
     public string TranslateTo { get => S.TranslateTo; set { S.TranslateTo = value.Trim(); Save(); } }
     public bool NotificationsEnabled { get => S.NotificationsEnabled; set { S.NotificationsEnabled = value; Save(); } }
     public bool NotificationPreview { get => S.NotificationShowPreview; set { S.NotificationShowPreview = value; Save(); } }

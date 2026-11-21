@@ -96,3 +96,22 @@ card text was centred and the timestamp overlapped it; timestamp collided with t
 were shown (reserve is now computed from the stamp's contents); composer showed a focus outline.
 Added: Ctrl+↑/↓ reply targeting (Telegram Desktop behaviour) and keyboard/screen-reader message menu
 (Shift+F10 / Menu key on a focused message).
+
+
+## 2026-11-20 — WhatsApp daily-use pass (beta 3)
+
+Benchmarked against ZapFast (native Rust WhatsApp client on whatsapp-rust) and, conceptually, Serein (Rust
+Discord client). Kept what TeleSimple already did better (read state synced to the phone so its notifications
+clear). Adopted the ideas that make those clients feel complete:
+
+- From ZapFast: on-demand older history from the phone (rate-limited, never repeated once exhausted), expired-media
+  re-upload, streaming downloads, link previews built locally, mention/reply notifications in muted groups, a
+  "limit repeat notifications" option, encrypted local archive, LID chat merging.
+- From Serein (architecture, not code): bounded in-memory working set with history read from disk, coalesced UI
+  updates, a supervised connection with backoff, ordered single-attempt sends.
+
+Glitch sources fixed from a code audit (no WhatsApp account was linked on this machine, so nothing was run live):
+partial history chunks resetting chat state to defaults; housekeeping messages rendered as "unsupported";
+concurrent sends reordering; `Update` leaving the store's indexes inconsistent after a reload; network changes
+leaving the title bar on "Connecting…"; presence never re-announced after a reconnect (so typing indicators
+stopped); "played on my other device" receipts counted as the contact reading; media replies dropping the quote.

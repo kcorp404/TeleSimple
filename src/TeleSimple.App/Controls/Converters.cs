@@ -50,6 +50,7 @@ public sealed class DeliveryGlyph : IValueConverter
     {
         DeliveryState.Pending => Glyph.Clock,
         DeliveryState.Sent => Glyph.Check,
+        DeliveryState.Delivered => "\uE73E\uE73E", // same double tick as Read, shown grey
         DeliveryState.Read => "",
         DeliveryState.Failed => Glyph.Error,
         _ => "",

@@ -24,6 +24,10 @@
             <DataTrigger Binding="{Binding Delivery}" Value="Pending">
                 <Setter TargetName="Status" Property="Foreground" Value="{DynamicResource Text.Tertiary}" />
             </DataTrigger>
+            <DataTrigger Binding="{Binding Delivery}" Value="Delivered">
+                <Setter TargetName="Status" Property="Foreground" Value="{DynamicResource Text.Tertiary}" />
+                <Setter TargetName="Status" Property="ToolTip" Value="Delivered" />
+            </DataTrigger>
             <DataTrigger Binding="{Binding IsOutgoing}" Value="True">
                 <Setter TargetName="Time" Property="Foreground" Value="{DynamicResource Bubble.OutMeta}" />
             </DataTrigger>

@@ -155,7 +155,9 @@ public sealed partial class WaSession
     private void PublishReadInbox(WaChat c) =>
         Publish(new TdApi.Update.UpdateChatReadInbox { ChatId = ChatIdFor(c.Jid), LastReadInboxMessageId = c.LastReadInbox, UnreadCount = c.Unread });
 
-    private void PublishUnreadCounts()
+    private void PublishUnreadCounts() => PublishUnreadCountsSoon();
+
+    private void PublishUnreadCountsNow()
     {
         foreach (var archived in new[] { false, true })
         {
@@ -458,14 +460,14 @@ public sealed partial class WaSession
                 },
             };
         }
-        var caption = WaFormatting.FromWhatsApp(m.Caption);
+        var caption = WithMentions(m.Caption ?? "", m.Mentions);
         var w = m.Width > 0 ? m.Width : 0;
         var h = m.Height > 0 ? m.Height : 0;
         switch (m.Kind)
         {
             case "text":
             {
-                var t = new TdApi.MessageContent.MessageText { Text = WaFormatting.FromWhatsApp(m.Text) };
+                var t = new TdApi.MessageContent.MessageText { Text = WithMentions(m.Text, m.Mentions) };
                 if (!string.IsNullOrEmpty(m.Link) && (!string.IsNullOrEmpty(m.LinkTitle) || !string.IsNullOrEmpty(m.LinkDesc)))
                 {
                     var host = Uri.TryCreate(m.Link.StartsWith("http", StringComparison.OrdinalIgnoreCase) ? m.Link : "https://" + m.Link, UriKind.Absolute, out var u) ? u.Host : m.Link;
@@ -563,6 +565,22 @@ public sealed partial class WaSession
                 {
                     Location = new TdApi.Location { Latitude = m.Lat, Longitude = m.Lon },
                 };
+            case "video_note":
+                return new TdApi.MessageContent.MessageVideoNote
+                {
+                    VideoNote = new TdApi.VideoNote
+                    {
+                        Duration = m.Seconds, Length = Math.Max(w, h) > 0 ? Math.Max(w, h) : 384,
+                        Minithumbnail = Mini(m), Waveform = [], Video = FileOf(jid, m),
+                    },
+                    IsViewed = true,
+                };
+            case "ephemeral":
+                return new TdApi.MessageContent.MessageChatSetMessageAutoDeleteTime
+                {
+                    MessageAutoDeleteTime = m.Expiration,
+                    FromUserId = m.FromMe ? MyUserId : EnsureUser(SenderJidOf(jid, m)),
+                };
             case "contact":
             {
                 var phone = VcardPhone(m.Vcard);
@@ -603,6 +621,7 @@ public sealed partial class WaSession
         "gif" => "GIF",
         "audio" => "Audio",
         "voice" => "Voice message",
+        "video_note" => "Video message",
         "document" => m.FileName ?? "File",
         "sticker" => "Sticker",
         "location" => "Location",
@@ -648,6 +667,10 @@ public sealed partial class WaSession
             PollMulti = Bool(e, "poll_multi"),
             PollOptions = e.TryGetProperty("poll_options", out var po) && po.ValueKind == JsonValueKind.Array
                 ? po.EnumerateArray().Select(x => x.GetString() ?? "").Where(x => x.Length > 0).ToList() : null,
+            Mentions = e.TryGetProperty("mentions", out var mn) && mn.ValueKind == JsonValueKind.Array
+                ? mn.EnumerateArray().Select(x => x.GetString() ?? "").Where(x => x.Length > 0).ToList() : null,
+            Live = Bool(e, "live"),
+            Expiration = (int)Num(e, "expiration"),
         };
         if (m.Ts <= 0) m.Ts = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
         return m;
@@ -729,6 +752,8 @@ public sealed partial class WaSession
                 c.MarkedUnread = false;
             }
             if (live && created && c.Archived) c.Archived = false;
+            if (stored.Kind == "ephemeral") c.Ephemeral = stored.Expiration;
+            else if (live && !stored.FromMe && stored.Expiration > 0 && c.Ephemeral == 0) c.Ephemeral = stored.Expiration;
         }
         _store.MarkChatsDirty();
 
@@ -756,13 +781,22 @@ public sealed partial class WaSession
         PublishLastMessage(c);
     }
 
+    private static bool Has(JsonElement e, string name) =>
+        e.TryGetProperty(name, out var v) && v.ValueKind is not (JsonValueKind.Null or JsonValueKind.Undefined);
+
+    /// <summary>
+    /// One conversation from a history-sync chunk. WhatsApp sends several chunks (bootstrap,
+    /// recent, full, on-demand) and later ones often omit state, so only fields that are present
+    /// change the chat; an on-demand chunk only adds older messages.
+    /// </summary>
     private void OnHistoryChat(JsonElement e)
     {
         var pnJid = NormalizeJid(Str(e, "pn"));
         var lidJid = NormalizeJid(Str(e, "lid"));
-        if (pnJid.Length > 0 && lidJid.Length > 0) _store.SetAlias(lidJid, pnJid);
+        if (pnJid.Length > 0 && lidJid.Length > 0) Alias(lidJid, pnJid);
         var jid = J(Str(e, "jid"));
         if (jid.Length == 0 || jid == "status@broadcast" || jid.EndsWith("@newsletter", StringComparison.Ordinal) || jid.EndsWith("@broadcast", StringComparison.Ordinal)) return;
+        var onDemand = Str(e, "sync_type").Contains("ON_DEMAND", StringComparison.Ordinal);
         var c = _store.GetOrAddChat(jid, out var created);
         var added = new List<WaMessage>();
         if (e.TryGetProperty("messages", out var msgs) && msgs.ValueKind == JsonValueKind.Array)
@@ -775,6 +809,13 @@ public sealed partial class WaSession
                 var stored = _store.Add(jid, m, out var isNew);
                 if (isNew) added.Add(stored);
             }
+        if (onDemand)
+        {
+            CompleteHistoryWaiter(jid, added.Count);
+            if (created) PublishChat(c);
+            if (added.Count > 0) Log.Debug("wa", $"Older history: {added.Count} messages");
+            return;
+        }
         lock (_store.Gate)
         {
             var name = Str(e, "name");
@@ -782,28 +823,32 @@ public sealed partial class WaSession
             var description = Str(e, "description");
             if (description.Length > 0) c.Description = description;
             c.LastTs = Math.Max(c.LastTs, Num(e, "ts"));
-            var pinned = Num(e, "pinned");
-            c.PinnedTs = pinned > 0 ? pinned : 0;
-            c.MuteEnd = Num(e, "mute_end") is var mute and not 0 ? NormalizeMuteEnd(mute) : 0;
-            c.Archived = Bool(e, "archived");
-            c.ReadOnly = Bool(e, "read_only");
-            c.MarkedUnread = Bool(e, "marked_unread");
+            if (Has(e, "pinned")) c.PinnedTs = Num(e, "pinned") is var pinned and > 0 ? pinned : 0;
+            if (Has(e, "mute_end")) c.MuteEnd = Num(e, "mute_end") is var mute and not 0 ? NormalizeMuteEnd(mute) : 0;
+            if (Has(e, "archived")) c.Archived = Bool(e, "archived");
+            if (Has(e, "read_only")) c.ReadOnly = Bool(e, "read_only");
+            if (Has(e, "marked_unread")) c.MarkedUnread = Bool(e, "marked_unread");
+            if (Has(e, "ephemeral")) c.Ephemeral = (int)Num(e, "ephemeral");
             var newest = _store.Newest(jid);
             if (newest != null && (c.Last == null || newest.Id >= c.Last.Id)) c.Last = newest;
-            var unread = (int)Num(e, "unread");
-            var incoming = _store.All(jid).Where(m => !m.FromMe).ToList();
-            if (unread > 0 && incoming.Count > 0)
+            if (Has(e, "unread"))
             {
-                var firstUnreadIndex = Math.Max(0, incoming.Count - unread);
-                c.LastReadInbox = firstUnreadIndex == 0 ? 0 : incoming[firstUnreadIndex - 1].Id;
+                var unread = (int)Num(e, "unread");
+                var all = _store.All(jid);
+                var incoming = all.Where(m => !m.FromMe).ToList();
+                if (unread > 0 && incoming.Count > 0)
+                {
+                    var firstUnreadIndex = Math.Max(0, incoming.Count - unread);
+                    c.LastReadInbox = firstUnreadIndex == 0 ? 0 : incoming[firstUnreadIndex - 1].Id;
+                }
+                else if (unread == 0)
+                {
+                    c.LastReadInbox = Math.Max(c.LastReadInbox, newest?.Id ?? 0);
+                }
+                c.Unread = Math.Max(unread, 0);
+                var outgoing = all.LastOrDefault(m => m.FromMe);
+                if (outgoing != null && c.LastReadOutbox == 0) { c.LastReadOutbox = outgoing.Id; c.LastDelivered = Math.Max(c.LastDelivered, outgoing.Id); } // history doesn't carry receipts
             }
-            else if (unread == 0)
-            {
-                c.LastReadInbox = Math.Max(c.LastReadInbox, newest?.Id ?? 0);
-            }
-            c.Unread = unread > 0 ? Math.Max(unread, 0) : 0;
-            var outgoing = _store.All(jid).LastOrDefault(m => m.FromMe);
-            if (outgoing != null && c.LastReadOutbox == 0) c.LastReadOutbox = outgoing.Id; // history doesn't carry receipts
         }
         _store.MarkChatsDirty();
         if (!string.IsNullOrEmpty(c.Name) && !IsGroupJid(jid)) RefreshUser(jid);
@@ -852,8 +897,15 @@ public sealed partial class WaSession
             if (c.Unread == 0) RemoveNotifications(c);
             return;
         }
+        if (type is "playedself" or "inactive" or "sender" or "retry" or "servererror") return; // not about the other side
+        if (type is "" or "delivered" or "delivery" || type.StartsWith("delivered", StringComparison.Ordinal))
+        {
+            OnDelivered(c, messages);
+            return;
+        }
         if (type.StartsWith("read", StringComparison.Ordinal) || type.StartsWith("played", StringComparison.Ordinal))
         {
+            OnDelivered(c, messages);
             var max = messages.Where(m => m.FromMe).Select(m => m.Id).DefaultIfEmpty(0).Max();
             if (max <= c.LastReadOutbox) return;
             lock (_store.Gate) c.LastReadOutbox = max;
@@ -868,10 +920,8 @@ public sealed partial class WaSession
 
     private void Notify(WaChat c, WaMessage m)
     {
-        if (MuteForSeconds(c) > 0) return;
-        if (_scopeMuted[c.IsGroup ? "group" : "private"]) return;
-        if (m.Ts < DateTimeOffset.UtcNow.ToUnixTimeSeconds() - 600) return; // offline backlog
         var chatId = ChatIdFor(c.Jid);
+        if (m.Kind == "ephemeral" || !ShouldNotify(c, m, chatId)) return;
         var groupId = (int)(Math.Abs(chatId) % int.MaxValue);
         var nid = Interlocked.Increment(ref _notificationSeq);
         _activeNotifications.AddOrUpdate(chatId, _ => [nid], (_, l) => { lock (l) l.Add(nid); return l; });
@@ -900,6 +950,7 @@ public sealed partial class WaSession
     private void RemoveNotifications(WaChat c)
     {
         var chatId = ChatIdFor(c.Jid);
+        _lastNotified.TryRemove(chatId, out _);
         if (!_activeNotifications.TryRemove(chatId, out var ids)) return;
         int[] removed;
         lock (ids) removed = ids.ToArray();

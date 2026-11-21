@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using TeleSimple.Core.Diagnostics;
@@ -53,8 +55,12 @@ public sealed class WaMessage
     public string? CallId { get; set; }
     public bool CallVideo { get; set; }
     public string? CallResult { get; set; }       // "missed" | "declined" | "ended" | "elsewhere"
+    // Mentions (JIDs tagged with @ in the text), live locations, disappearing-timer changes
+    public List<string>? Mentions { get; set; }
+    public bool Live { get; set; }
+    public int Expiration { get; set; }           // seconds, for "ephemeral" setting messages
 
-    [JsonIgnore] public bool HasMedia => Kind is "image" or "video" or "gif" or "audio" or "voice" or "document" or "sticker";
+    [JsonIgnore] public bool HasMedia => Kind is "image" or "video" or "gif" or "audio" or "voice" or "document" or "sticker" or "video_note";
 }
 
 /// <summary>One conversation's metadata.</summary>
@@ -74,6 +80,12 @@ public sealed class WaChat
     public long LastReadOutbox { get; set; }
     public string Draft { get; set; } = "";
     public WaMessage? Last { get; set; }
+    /// <summary>Newest own message the other side's device has received (grey double tick).</summary>
+    public long LastDelivered { get; set; }
+    /// <summary>Disappearing-messages timer in seconds (0 = off); applied to messages we send.</summary>
+    public int Ephemeral { get; set; }
+    /// <summary>The phone has answered an older-history request with nothing older.</summary>
+    public bool HistoryExhausted { get; set; }
 
     [JsonIgnore] public bool IsGroup => Jid.EndsWith("@g.us", StringComparison.Ordinal);
 }
@@ -99,9 +111,20 @@ public sealed class WaProfile
 /// for linked devices beyond the initial sync, so everything shown is persisted here: chat
 /// metadata in chats.json, names in names.json and each chat's messages in an append-only JSON
 /// lines file (last record per message wins; compacted on load).
+///
+/// With a key, every file and every history line is sealed with AES-256-GCM ("E1:" prefix); the
+/// key itself is protected by Windows DPAPI. Older plaintext data is still read and is rewritten
+/// sealed the next time a chat is compacted. Only a bounded number of chats' messages stay in
+/// memory; the rest are read from disk when needed.
 /// </summary>
 public sealed class WaStore
 {
+    public const int MaxCachedChats = 24;
+    private const string SealPrefix = "E1:";
+    private readonly byte[]? _key;
+    private readonly Dictionary<string, long> _lastUse = new(StringComparer.Ordinal);
+    private long _useClock;
+    private bool _warnedUnreadable;
     private static readonly JsonSerializerOptions Json = new()
     {
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingDefault,
@@ -130,11 +153,13 @@ public sealed class WaStore
         public readonly SortedList<long, WaMessage> ById = new();
         public readonly Dictionary<string, WaMessage> ByWaId = new(StringComparer.Ordinal);
         public int LinesOnDisk;
+        public bool HasPlaintext;
     }
 
-    public WaStore(string directory)
+    public WaStore(string directory, byte[]? key = null)
     {
         _dir = directory;
+        _key = key is { Length: 32 } ? key : null;
         Directory.CreateDirectory(_dir);
         Directory.CreateDirectory(MessagesDirectory);
         Directory.CreateDirectory(FilesDirectory);
@@ -164,27 +189,71 @@ public sealed class WaStore
         try
         {
             if (File.Exists(ChatsFile))
-                foreach (var c in JsonSerializer.Deserialize<List<WaChat>>(File.ReadAllText(ChatsFile), Json) ?? [])
+                foreach (var c in JsonSerializer.Deserialize<List<WaChat>>(ReadText(ChatsFile), Json) ?? [])
                     if (!string.IsNullOrEmpty(c.Jid)) _chats[c.Jid] = c;
             if (File.Exists(NamesFile))
-                foreach (var (k, v) in JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(NamesFile), Json) ?? [])
+                foreach (var (k, v) in JsonSerializer.Deserialize<Dictionary<string, string>>(ReadText(NamesFile), Json) ?? [])
                     _names[k] = v;
             if (File.Exists(ProfileFile))
-                Profile = JsonSerializer.Deserialize<WaProfile>(File.ReadAllText(ProfileFile), Json) ?? new WaProfile();
-            if (File.Exists(ContactsFile) && JsonSerializer.Deserialize<ContactsDoc>(File.ReadAllText(ContactsFile), Json) is { } doc)
+                Profile = JsonSerializer.Deserialize<WaProfile>(ReadText(ProfileFile), Json) ?? new WaProfile();
+            if (File.Exists(ContactsFile) && JsonSerializer.Deserialize<ContactsDoc>(ReadText(ContactsFile), Json) is { } doc)
             {
                 foreach (var (k, v) in doc.Names) _contactNames[k] = v;
                 foreach (var (k, v) in doc.Aliases) _aliases[k] = v;
             }
             if (File.Exists(AvatarsFile))
-                foreach (var (k, v) in JsonSerializer.Deserialize<Dictionary<string, WaAvatar>>(File.ReadAllText(AvatarsFile), Json) ?? [])
+                foreach (var (k, v) in JsonSerializer.Deserialize<Dictionary<string, WaAvatar>>(ReadText(AvatarsFile), Json) ?? [])
                     _avatars[k] = v;
         }
-        catch (Exception ex) when (ex is IOException or JsonException)
+        catch (Exception ex) when (ex is IOException or JsonException or CryptographicException)
         {
             Log.Warn("wa", "Local WhatsApp data unreadable; starting fresh", ex);
         }
     }
+
+    // ---------------------------------------------------------------- sealing
+
+    public bool IsEncrypted => _key != null;
+
+    /// <summary>AES-256-GCM seal: "E1:" + base64(nonce ‖ tag ‖ ciphertext).</summary>
+    public string Seal(string plain)
+    {
+        if (_key == null) return plain;
+        var data = Encoding.UTF8.GetBytes(plain);
+        var blob = new byte[12 + 16 + data.Length];
+        var nonce = blob.AsSpan(0, 12);
+        RandomNumberGenerator.Fill(nonce);
+        using var aes = new AesGcm(_key, 16);
+        aes.Encrypt(nonce, data, blob.AsSpan(28), blob.AsSpan(12, 16));
+        return SealPrefix + Convert.ToBase64String(blob);
+    }
+
+    /// <summary>Opens sealed text; plaintext (older data) passes through. Null when it can't be opened.</summary>
+    public string? Open(string text)
+    {
+        if (!text.StartsWith(SealPrefix, StringComparison.Ordinal)) return text;
+        if (_key == null) return null;
+        try
+        {
+            var blob = Convert.FromBase64String(text[SealPrefix.Length..]);
+            if (blob.Length < 28) return null;
+            var plain = new byte[blob.Length - 28];
+            using var aes = new AesGcm(_key, 16);
+            aes.Decrypt(blob.AsSpan(0, 12), blob.AsSpan(28), blob.AsSpan(12, 16), plain);
+            return Encoding.UTF8.GetString(plain);
+        }
+        catch (Exception ex) when (ex is FormatException or CryptographicException)
+        {
+            if (!_warnedUnreadable)
+            {
+                _warnedUnreadable = true;
+                Log.Warn("wa", "Some local WhatsApp data couldn't be decrypted (key changed?); it was skipped");
+            }
+            return null;
+        }
+    }
+
+    private string ReadText(string path) => Open(File.ReadAllText(path).Trim()) ?? throw new CryptographicException("unreadable");
 
     public IReadOnlyCollection<WaChat> Chats { get { lock (_gate) return _chats.Values.ToList(); } }
 
@@ -286,7 +355,8 @@ public sealed class WaStore
     public void SaveProfile(WaProfile profile)
     {
         lock (_gate) Profile = profile;
-        WriteAtomic(ProfileFile, JsonSerializer.Serialize(profile, Json));
+        try { WriteAtomic(ProfileFile, JsonSerializer.Serialize(profile, Json)); }
+        catch (IOException ex) { Log.Warn("wa", "Could not save the WhatsApp profile", ex); }
     }
 
     public void MarkChatsDirty()
@@ -310,17 +380,40 @@ public sealed class WaStore
 
     private ChatMessages Messages(string jid)
     {
-        if (_messages.TryGetValue(jid, out var cm)) return cm;
-        cm = new ChatMessages();
+        _lastUse[jid] = ++_useClock;
+        if (_messages.TryGetValue(jid, out var cached)) return cached;
+        var cm = ReadMessages(jid);
+        if (cm.LinesOnDisk > cm.ById.Count * 2 + 50 || (cm.HasPlaintext && _key != null)) Compact(jid, cm);
+        _messages[jid] = cm;
+        Evict();
+        return cm;
+    }
+
+    /// <summary>Keeps only the most recently used chats' messages in memory.</summary>
+    private void Evict()
+    {
+        while (_messages.Count > MaxCachedChats)
+        {
+            var victim = _messages.Keys.OrderBy(k => _lastUse.GetValueOrDefault(k)).First();
+            _messages.Remove(victim);
+        }
+    }
+
+    private ChatMessages ReadMessages(string jid)
+    {
+        var cm = new ChatMessages();
         var path = MessageFile(jid);
         if (File.Exists(path))
         {
             try
             {
-                foreach (var line in File.ReadLines(path))
+                foreach (var raw in File.ReadLines(path))
                 {
-                    if (line.Length == 0) continue;
+                    if (raw.Length == 0) continue;
                     cm.LinesOnDisk++;
+                    if (raw[0] == '{') cm.HasPlaintext = true;
+                    var line = Open(raw);
+                    if (line == null) continue;
                     WaMessage? m;
                     try { m = JsonSerializer.Deserialize<WaMessage>(line, Json); }
                     catch (JsonException) { continue; }
@@ -339,10 +432,15 @@ public sealed class WaStore
             {
                 Log.Warn("wa", "Could not read local chat history", ex);
             }
-            if (cm.LinesOnDisk > cm.ById.Count * 2 + 50) Compact(jid, cm);
         }
-        _messages[jid] = cm;
         return cm;
+    }
+
+    /// <summary>Messages of a chat for one-off scans (search, call log) without caching them.</summary>
+    public List<WaMessage> Scan(string jid)
+    {
+        lock (_gate)
+            return _messages.TryGetValue(jid, out var cm) ? cm.ById.Values.ToList() : ReadMessages(jid).ById.Values.ToList();
     }
 
     private void Compact(string jid, ChatMessages cm)
@@ -350,8 +448,9 @@ public sealed class WaStore
         try
         {
             var path = MessageFile(jid);
-            WriteAtomic(path, string.Join('\n', cm.ById.Values.Select(m => JsonSerializer.Serialize(m, Json))) + "\n");
+            WriteAtomic(path, string.Join('\n', cm.ById.Values.Select(m => Seal(JsonSerializer.Serialize(m, Json)))) + "\n", seal: false);
             cm.LinesOnDisk = cm.ById.Count;
+            cm.HasPlaintext = false;
         }
         catch (IOException ex)
         {
@@ -393,7 +492,14 @@ public sealed class WaStore
         lock (_gate)
         {
             var cm = Messages(jid);
-            if (!cm.ById.ContainsKey(m.Id)) return;
+            if (!cm.ById.TryGetValue(m.Id, out var current)) return;
+            // The caller may hold an object from before the chat was evicted and reloaded:
+            // make it the live one again so both indexes agree.
+            if (!ReferenceEquals(current, m))
+            {
+                if (current.WaId.Length > 0 && current.WaId != m.WaId) cm.ByWaId.Remove(current.WaId);
+                cm.ById[m.Id] = m;
+            }
             if (m.WaId.Length > 0) cm.ByWaId[m.WaId] = m;
             Append(jid, cm, m);
         }
@@ -427,7 +533,7 @@ public sealed class WaStore
     {
         try
         {
-            File.AppendAllText(MessageFile(jid), JsonSerializer.Serialize(m, Json) + "\n");
+            File.AppendAllText(MessageFile(jid), Seal(JsonSerializer.Serialize(m, Json)) + "\n");
             cm.LinesOnDisk++;
         }
         catch (IOException ex)
@@ -436,7 +542,49 @@ public sealed class WaStore
         }
     }
 
+    /// <summary>
+    /// Moves a chat's history and state into another chat (the same person addressed two ways).
+    /// Returns the ids the source chat's messages had, so the UI can drop them.
+    /// </summary>
+    public long[] Merge(string fromJid, string toJid)
+    {
+        lock (_gate)
+        {
+            if (fromJid == toJid || !_chats.TryGetValue(fromJid, out var from)) return [];
+            var target = GetOrAddChat(toJid, out _);
+            var source = Messages(fromJid);
+            var dest = Messages(toJid);
+            var oldIds = source.ById.Keys.ToArray();
+            foreach (var m in source.ById.Values.ToList())
+            {
+                if (m.WaId.Length > 0 && dest.ByWaId.ContainsKey(m.WaId)) continue;
+                m.Id = AllocateId(dest, m.Ts);
+                dest.ById[m.Id] = m;
+                if (m.WaId.Length > 0) dest.ByWaId[m.WaId] = m;
+                Append(toJid, dest, m);
+            }
+            if (string.IsNullOrEmpty(target.Name)) target.Name = from.Name;
+            target.Unread += from.Unread;
+            target.MarkedUnread |= from.MarkedUnread;
+            target.PinnedTs = Math.Max(target.PinnedTs, from.PinnedTs);
+            if (target.MuteEnd == 0) target.MuteEnd = from.MuteEnd;
+            target.LastTs = Math.Max(target.LastTs, from.LastTs);
+            if (target.Draft.Length == 0) target.Draft = from.Draft;
+            if (target.Ephemeral == 0) target.Ephemeral = from.Ephemeral;
+            target.Last = dest.ById.Count > 0 ? dest.ById.Values[^1] : target.Last;
+            _chats.Remove(fromJid);
+            _messages.Remove(fromJid);
+            try { File.Delete(MessageFile(fromJid)); } catch (IOException) { }
+            MarkChatsDirty();
+            return oldIds;
+        }
+    }
+
     public WaMessage? Get(string jid, long id) { lock (_gate) return Messages(jid).ById.GetValueOrDefault(id); }
+
+    public WaMessage? Oldest(string jid) { lock (_gate) { var l = Messages(jid).ById; return l.Count == 0 ? null : l.Values[0]; } }
+
+    public int Count(string jid) { lock (_gate) return Messages(jid).ById.Count; }
 
     public WaMessage? GetByWaId(string jid, string waId) { lock (_gate) return Messages(jid).ByWaId.GetValueOrDefault(waId); }
 
@@ -504,11 +652,36 @@ public sealed class WaStore
         }
     }
 
-    private static void WriteAtomic(string path, string content)
+    private void WriteAtomic(string path, string content, bool seal = true)
     {
         var tmp = path + ".tmp";
-        File.WriteAllText(tmp, content);
+        File.WriteAllText(tmp, seal ? Seal(content) : content);
         File.Move(tmp, path, overwrite: true);
+    }
+
+    /// <summary>Rewrites every file sealed (used once when encryption is first enabled).</summary>
+    public void SealExisting()
+    {
+        if (_key == null) return;
+        lock (_gate)
+        {
+            _chatsDirty = _namesDirty = _contactsDirty = _avatarsDirty = true;
+            if (File.Exists(ProfileFile)) WriteAtomic(ProfileFile, JsonSerializer.Serialize(Profile, Json));
+        }
+        Flush();
+        foreach (var file in Directory.EnumerateFiles(MessagesDirectory, "*.jsonl"))
+        {
+            try
+            {
+                if (!File.ReadLines(file).Any(l => l.StartsWith('{'))) continue;
+                var lines = File.ReadLines(file).Where(l => l.Length > 0).Select(l => l.StartsWith('{') ? Seal(l) : l).ToList();
+                WriteAtomic(file, string.Join('\n', lines) + "\n", seal: false);
+            }
+            catch (IOException ex)
+            {
+                Log.Warn("wa", "Could not encrypt a local chat file", ex);
+            }
+        }
     }
 
     public void Dispose()

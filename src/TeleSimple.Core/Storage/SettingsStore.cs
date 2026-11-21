@@ -52,6 +52,9 @@ public sealed class AppSettings
 
     public int ActiveAccountSlot { get; set; }
 
+    /// <summary>WhatsApp: one notification per chat, then quiet for 10 minutes until it's read.</summary>
+    public bool WhatsAppQuietRepeats { get; set; }
+
     // Local passcode lock (PBKDF2-SHA256 hash + salt; the passcode itself is never stored)
     public string? PasscodeHash { get; set; }
     public string? PasscodeSalt { get; set; }

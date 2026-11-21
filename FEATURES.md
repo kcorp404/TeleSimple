@@ -127,7 +127,16 @@ WhatsApp support **has not been run against a WhatsApp account yet**; everything
 | Notifications with reply / mark as read | 🟡 |
 | Profile: name and About | 🟡 |
 | Unlink (log out) and local data reset | 🟡 |
-| Locations, contacts | 🟡 |
+| Locations, live locations, contacts, group invites, events | 🟡 |
+| Albums, round video messages, disappearing messages (timer followed when sending) | 🟡 |
+| Older history on demand: scrolling past the local archive asks the phone (rate-limited) | 🟡 |
+| Expired media re-requested from the sender's phone; downloads stream to disk | 🟡 |
+| Sent media carry size, preview thumbnail, duration and voice waveform; link previews on sent links | 🟡 |
+| Mentions shown as names; mentions and replies to you notify even in muted groups | 🟡 |
+| Delivered (grey) vs read ticks; optional "one notification per chat, then quiet 10 min" | 🟡 |
+| Messages to a chat are sent strictly in order | 🟡 |
+| Reconnects on network changes and restarts the bridge if it stops; calm banner when another client takes over | 🟡 |
+| Local history encrypted at rest (AES-256-GCM, key protected by DPAPI); only recent chats kept in memory | ✅ (unit-tested) |
 | Calls (answer on the phone), Status/Updates, channels (newsletters), communities | ⛔ |
 
 ## Not supported in this beta

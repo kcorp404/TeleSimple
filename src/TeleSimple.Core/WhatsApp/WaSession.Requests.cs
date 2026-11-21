@@ -235,6 +235,9 @@ public sealed partial class WaSession
             {
                 var jid = RequireJid(h.ChatId);
                 var list = _store.History(jid, h.FromMessageId, h.Offset, h.Limit);
+                // Scrolled past the oldest stored message: ask the phone for older ones in the
+                // background; OlderHistoryArrived tells the open chat to page again.
+                if (list.Count < h.Limit && h.FromMessageId != 0 && h.Offset >= 0 && !h.OnlyLocal) RequestOlderHistory(jid);
                 return new TdApi.Messages { TotalCount = list.Count, Messages_ = list.Select(m => ToMessage(jid, m)).ToArray() };
             }
             case TdApi.GetMessage g:
@@ -334,7 +337,7 @@ public sealed partial class WaSession
                 return FileById(f.FileId) ?? throw NotFound("That file isn't available.");
             case TdApi.DownloadFile d:
             {
-                var task = StartDownload(d.FileId);
+                var task = StartDownload(d.FileId, d.Priority >= DownloadPriority.UserRequested);
                 if (!d.Synchronous) return FileById(d.FileId) ?? throw NotFound("That file isn't available.");
                 var path = await task.ConfigureAwait(false);
                 var file = FileById(d.FileId) ?? throw NotFound("That file isn't available.");
@@ -433,7 +436,7 @@ public sealed partial class WaSession
                 if (q.Length < 2) return new TdApi.FoundMessages { TotalCount = 0, Messages = [], NextOffset = "" };
                 var found = new List<TdApi.Message>();
                 foreach (var c in _store.Chats)
-                    foreach (var m in _store.All(c.Jid))
+                    foreach (var m in _store.Scan(c.Jid))
                         if (Matches(m, q)) found.Add(ToMessage(c.Jid, m));
                 var page = found.OrderByDescending(m => m.Date).Take(Math.Max(1, s.Limit)).ToArray();
                 return new TdApi.FoundMessages { TotalCount = found.Count, Messages = page, NextOffset = "" };
@@ -455,7 +458,7 @@ public sealed partial class WaSession
             {
                 var calls = new List<TdApi.Message>();
                 foreach (var ch in _store.Chats)
-                    foreach (var m in _store.All(ch.Jid))
+                    foreach (var m in _store.Scan(ch.Jid))
                         if (m.Kind == "call" && (!sc.OnlyMissed || m.CallResult == "missed")) calls.Add(ToMessage(ch.Jid, m));
                 var page = calls.OrderByDescending(m => m.Date).Take(Math.Max(1, sc.Limit)).ToArray();
                 return new TdApi.FoundMessages { TotalCount = calls.Count, Messages = page, NextOffset = "" };
@@ -621,12 +624,14 @@ public sealed partial class WaSession
         var c = _store.GetOrAddChat(jid, out var created);
         var m = new WaMessage { FromMe = true, Sender = _myJid, Ts = DateTimeOffset.UtcNow.ToUnixTimeSeconds(), Status = WaSendStatus.Pending };
         string? source = null;
+        var wantPreview = false;
         switch (content)
         {
             case TdApi.InputMessageContent.InputMessageText t:
                 m.Kind = "text";
                 m.Text = WaFormatting.ToWhatsApp(t.Text);
                 if (m.Text.Trim().Length == 0) throw TdErrors.External("The message is empty.", 400);
+                wantPreview = t.LinkPreviewOptions?.IsDisabled != true;
                 break;
             case TdApi.InputMessageContent.InputMessagePhoto p:
                 m.Kind = "image"; source = LocalPathOf(p.Photo?.Photo); m.Caption = CaptionText(p.Caption);
@@ -646,6 +651,7 @@ public sealed partial class WaSession
                 break;
             case TdApi.InputMessageContent.InputMessageVoiceNote vn:
                 m.Kind = "voice"; source = LocalPathOf(vn.VoiceNote?.VoiceNote); m.Seconds = vn.VoiceNote?.Duration ?? 0;
+                m.Waveform = UnpackWaveform(vn.VoiceNote?.Waveform);
                 break;
             case TdApi.InputMessageContent.InputMessageDocument d:
                 m.Kind = "document"; source = LocalPathOf(d.Document?.Document); m.Caption = CaptionText(d.Caption);
@@ -662,6 +668,12 @@ public sealed partial class WaSession
             m.FileName = info.Name;
             m.Size = info.Length;
             m.Mime = MimeOf(source, m.Kind);
+            // Recipients see the right shape and a blurred preview before downloading.
+            if (m.Kind == "image" || (m.Kind == "document" && m.Mime.StartsWith("image/", StringComparison.Ordinal)))
+            {
+                ProbeImage(m, source, out var thumb);
+                m.Thumb = thumb;
+            }
         }
         if (replyToId != 0 && _store.Get(jid, replyToId) is { WaId.Length: > 0 } reply)
         {
@@ -694,7 +706,7 @@ public sealed partial class WaSession
         Publish(new TdApi.Update.UpdateChatDraftMessage { ChatId = chatId, DraftMessage = null, Positions = PositionsOf(c) });
         PublishLastMessage(c);
         PublishReadInbox(c);
-        _ = DeliverAsync(jid, stored);
+        _ = DeliverAsync(jid, stored, wantPreview);
         return msg;
     }
 
@@ -702,31 +714,54 @@ public sealed partial class WaSession
 
     private static string? CaptionText(TdApi.FormattedText? t) => t?.Text is { Length: > 0 } ? WaFormatting.ToWhatsApp(t) : null;
 
-    private async Task DeliverAsync(string jid, WaMessage m)
+    private Task DeliverAsync(string jid, WaMessage m, bool linkPreview = false) => InOrder(jid, () => DeliverCoreAsync(jid, m, linkPreview));
+
+    private async Task DeliverCoreAsync(string jid, WaMessage m, bool linkPreview)
     {
         var chatId = ChatIdFor(jid);
         try
         {
             JsonElement r;
+            var args = new JsonObject { ["chat"] = jid };
+            if (m.ReplyTo != null)
+            {
+                args["reply_to"] = m.ReplyTo;
+                args["reply_sender"] = m.ReplySender ?? "";
+                args["reply_text"] = m.ReplyText ?? "";
+            }
+            if (_store.GetChat(jid) is { Ephemeral: > 0 } eph) args["expiration"] = eph.Ephemeral;
             if (m.Kind == "text")
             {
-                var args = new JsonObject { ["chat"] = jid, ["text"] = m.Text };
-                if (m.ReplyTo != null)
+                args["text"] = m.Text;
+                if (linkPreview)
                 {
-                    args["reply_to"] = m.ReplyTo;
-                    args["reply_sender"] = m.ReplySender ?? "";
-                    args["reply_text"] = m.ReplyText ?? "";
+                    using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(6));
+                    if (await FetchLinkPreviewAsync(m.Text, cts.Token).ConfigureAwait(false) is { } lp)
+                    {
+                        args["link_url"] = lp.Url;
+                        if (lp.Title != null) args["link_title"] = lp.Title;
+                        if (lp.Description != null) args["link_desc"] = lp.Description;
+                        if (lp.Thumb != null) args["link_thumb"] = Convert.ToBase64String(lp.Thumb);
+                        m.Link = lp.Url;
+                        m.LinkTitle = lp.Title;
+                        m.LinkDesc = lp.Description;
+                    }
                 }
                 r = await _bridge.CallAsync("send_text", args).ConfigureAwait(false);
             }
             else
             {
                 var bridgeKind = m.Kind is "image" or "video" or "audio" or "voice" ? m.Kind : "document";
-                r = await _bridge.CallAsync("send_media", new JsonObject
-                {
-                    ["chat"] = jid, ["path"] = m.LocalPath ?? "", ["kind"] = bridgeKind, ["mime"] = m.Mime ?? "application/octet-stream",
-                    ["caption"] = m.Caption ?? "", ["file_name"] = m.FileName ?? "file",
-                }, TimeSpan.FromMinutes(15)).ConfigureAwait(false);
+                args["path"] = m.LocalPath ?? "";
+                args["kind"] = bridgeKind;
+                args["mime"] = m.Mime ?? "application/octet-stream";
+                args["caption"] = m.Caption ?? "";
+                args["file_name"] = m.FileName ?? "file";
+                if (m.Width > 0 && m.Height > 0) { args["width"] = m.Width; args["height"] = m.Height; }
+                if (m.Seconds > 0) args["seconds"] = m.Seconds;
+                if (m.Thumb != null) args["thumb"] = m.Thumb;
+                if (m.Waveform != null && bridgeKind == "voice") args["waveform"] = m.Waveform;
+                r = await _bridge.CallAsync("send_media", args, TimeSpan.FromMinutes(15)).ConfigureAwait(false);
                 m.Blob = OptStr(r, "blob");
             }
             m.WaId = Str(r, "message_id");
@@ -734,6 +769,7 @@ public sealed partial class WaSession
             m.Error = null;
             _store.Update(jid, m);
             Publish(new TdApi.Update.UpdateMessageSendSucceeded { Message = ToMessage(jid, m), OldMessageId = m.Id });
+            if (m.Link != null) Publish(new TdApi.Update.UpdateMessageContent { ChatId = chatId, MessageId = m.Id, NewContent = ContentOf(jid, m) });
             if (m.HasMedia) PublishFile(FileIdOf(jid, m));
         }
         catch (Exception ex) when (ex is WaBridgeException or IOException)
@@ -861,7 +897,7 @@ public sealed partial class WaSession
         if (f != null) Publish(new TdApi.Update.UpdateFile { File = f });
     }
 
-    private Task<string?> StartDownload(int fileId)
+    private Task<string?> StartDownload(int fileId, bool userRequested = false)
     {
         if (!_fileRefs.TryGetValue(fileId, out var r)) return Task.FromResult<string?>(null);
         if (r.MessageId == AvatarMarker)
@@ -873,10 +909,10 @@ public sealed partial class WaSession
         if (m == null) return Task.FromResult<string?>(null);
         if (ExistingPathOf(r.Jid, m) is { } existing) return Task.FromResult<string?>(existing);
         if (string.IsNullOrEmpty(m.Blob)) return Task.FromResult<string?>(null);
-        return _downloads.GetOrAdd(fileId, _ => DownloadCoreAsync(fileId, r.Jid, m));
+        return _downloads.GetOrAdd(fileId, _ => DownloadCoreAsync(fileId, r.Jid, m, userRequested));
     }
 
-    private async Task<string?> DownloadCoreAsync(int fileId, string jid, WaMessage m)
+    private async Task<string?> DownloadCoreAsync(int fileId, string jid, WaMessage m, bool userRequested)
     {
         await Task.Yield();
         PublishFile(fileId); // shows as downloading
@@ -884,8 +920,13 @@ public sealed partial class WaSession
         var partial = path + ".part";
         try
         {
-            await _bridge.CallAsync("download", new JsonObject { ["blob"] = m.Blob, ["path"] = partial }, TimeSpan.FromMinutes(10)).ConfigureAwait(false);
+            var r = await _bridge.CallAsync("download", new JsonObject
+            {
+                ["blob"] = m.Blob, ["path"] = partial, ["chat"] = jid, ["msg_id"] = m.WaId, ["from_me"] = m.FromMe,
+                ["sender"] = IsGroupJid(jid) && !m.FromMe ? SenderJidOf(jid, m) : "",
+            }, TimeSpan.FromMinutes(30)).ConfigureAwait(false);
             File.Move(partial, path, overwrite: true);
+            if (OptStr(r, "blob") is { } refreshed) m.Blob = refreshed; // re-uploaded by the sender's phone
             m.LocalPath = path;
             _store.Update(jid, m);
             return path;
@@ -894,6 +935,12 @@ public sealed partial class WaSession
         {
             Log.Warn("wa", $"Media download failed: {ex.Message}");
             try { File.Delete(partial); } catch (IOException) { }
+            if (userRequested && ex is WaBridgeException)
+                Publish(new TdApi.Update.UpdateServiceNotification
+                {
+                    Type = "WHATSAPP",
+                    Content = new TdApi.MessageContent.MessageText { Text = new TdApi.FormattedText { Text = ex.Message.Contains("media", StringComparison.OrdinalIgnoreCase) ? ex.Message : "The file couldn't be downloaded. Check your connection and try again.", Entities = [] } },
+                });
             return null;
         }
         finally

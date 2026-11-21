@@ -37,7 +37,19 @@ public sealed partial class WaSession : TdSession
 
     public WaSession(AppPaths paths, int slot) : base(paths, slot)
     {
-        _store = new WaStore(paths.WhatsAppDataDirectory(slot));
+        // Local history is sealed with a per-account key protected by Windows DPAPI (like the
+        // Telegram database key); existing plaintext data is encrypted once.
+        var keyFile = Path.Combine(paths.AccountDirectory(slot), "wa.key");
+        Directory.CreateDirectory(paths.AccountDirectory(slot));
+        var fresh = !File.Exists(keyFile);
+        byte[]? key = null;
+        try { key = SecretStore.GetOrCreateKey(keyFile); }
+        catch (Exception ex) when (ex is IOException or System.Security.Cryptography.CryptographicException or UnauthorizedAccessException)
+        {
+            Log.Warn("wa", "Could not create the local encryption key; history stays unencrypted", ex);
+        }
+        _store = new WaStore(paths.WhatsAppDataDirectory(slot), key);
+        if (fresh && key != null) _store.SealExisting();
         Cache.IsWhatsApp = true;
     }
 
@@ -158,21 +170,25 @@ public sealed partial class WaSession : TdSession
         return Task.CompletedTask;
     }
 
-    private void OnNetworkChanged(object? sender, NetworkAvailabilityEventArgs e) =>
-        Publish(new TdApi.Update.UpdateConnectionState
+    private void OnNetworkChanged(object? sender, NetworkAvailabilityEventArgs e)
+    {
+        if (!e.IsAvailable)
         {
-            State = e.IsAvailable ? new TdApi.ConnectionState.ConnectionStateConnecting() : new TdApi.ConnectionState.ConnectionStateWaitingForNetwork(),
-        });
+            _connected = false;
+            Publish(new TdApi.Update.UpdateConnectionState { State = new TdApi.ConnectionState.ConnectionStateWaitingForNetwork() });
+            return;
+        }
+        // Back online (or a different network): the old socket is usually dead, so reconnect now
+        // instead of waiting for keep-alives to time out. Never fight another client that took over.
+        if (_replaced || _closing) return;
+        Publish(new TdApi.Update.UpdateConnectionState { State = new TdApi.ConnectionState.ConnectionStateConnecting() });
+        if (_bridge.IsRunning) _bridge.Post("reconnect");
+    }
 
     private void OnBridgeExited(bool requested)
     {
-        _stopped.TrySetResult();
-        if (requested || _closing) return;
-        Log.Warn("wa", "Bridge exited unexpectedly");
-        PublishAuth(new AuthSnapshot(AuthStage.Failed)
-        {
-            FailureMessage = "The WhatsApp connection stopped unexpectedly. Restart TeleSimple to reconnect; if it keeps happening, reset local data for this account and link it again.",
-        });
+        if (requested || _closing) { _stopped.TrySetResult(); return; }
+        OnBridgeCrashed();
     }
 
     public override async Task CloseAsync(TimeSpan? timeout = null)
@@ -182,6 +198,7 @@ public sealed partial class WaSession : TdSession
         NetworkChange.NetworkAvailabilityChanged -= OnNetworkChanged;
         _bridge.EventReceived -= OnBridgeEvent;
         await _bridge.StopAsync(timeout ?? TimeSpan.FromSeconds(4)).ConfigureAwait(false);
+        _countsTimer?.Dispose();
         _store.Dispose();
         if (Auth.Stage != AuthStage.Closed) PublishAuth(new AuthSnapshot(AuthStage.Closed));
         Log.Info("wa", $"WhatsApp session closed for slot {Slot}");
@@ -189,7 +206,8 @@ public sealed partial class WaSession : TdSession
 
     public override void SetOnline(bool online)
     {
-        if (!IsReady || !_bridge.IsRunning) return;
+        _wantOnline = online;
+        if (!IsReady || !_bridge.IsRunning || !_connected) return;
         _bridge.Post("presence", new JsonObject { ["available"] = online });
     }
 
@@ -242,7 +260,11 @@ public sealed partial class WaSession : TdSession
                 OnConnected(Str(e, "me"), Str(e, "name"));
                 break;
             case "disconnected":
+                _connected = false;
                 Publish(new TdApi.Update.UpdateConnectionState { State = new TdApi.ConnectionState.ConnectionStateConnecting() });
+                break;
+            case "replaced" or "banned" or "outdated":
+                OnConnectionProblem(Str(e, "t"), e);
                 break;
             case "logged_out":
                 _ = HandleLoggedOutAsync();
@@ -319,7 +341,7 @@ public sealed partial class WaSession : TdSession
                 var name = Str(e, "full_name") is { Length: > 0 } full ? full : Str(e, "first_name");
                 var lid = NormalizeJid(Str(e, "lid"));
                 var pn = NormalizeJid(Str(e, "pn"));
-                if (lid.Length > 0 && pn.Length > 0) _store.SetAlias(lid, pn);
+                if (lid.Length > 0 && pn.Length > 0) Alias(lid, pn);
                 foreach (var target in new[] { jid, pn, lid }.Where(x => x.Length > 0).Distinct())
                     if (_store.SetContactName(target, name)) RefreshUser(target);
                 break;
@@ -334,7 +356,7 @@ public sealed partial class WaSession : TdSession
             case "lid_map":
                 if (e.TryGetProperty("maps", out var maps) && maps.ValueKind == JsonValueKind.Array)
                     foreach (var m in maps.EnumerateArray())
-                        _store.SetAlias(NormalizeJid(Str(m, "lid")), NormalizeJid(Str(m, "pn")));
+                        Alias(Str(m, "lid"), Str(m, "pn"));
                 break;
             case "call_log":
                 if (e.TryGetProperty("calls", out var calls) && calls.ValueKind == JsonValueKind.Array)
@@ -370,6 +392,7 @@ public sealed partial class WaSession : TdSession
         }
         PublishSelf();
         if (firstLink) PublishAllChats();
+        OnConnectedDaily();
         Publish(new TdApi.Update.UpdateConnectionState { State = new TdApi.ConnectionState.ConnectionStateReady() });
         if (!IsReady) PublishAuth(new AuthSnapshot(AuthStage.Ready));
         if (!_everConnected)

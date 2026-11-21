@@ -138,6 +138,8 @@
                             <CheckBox Style="{StaticResource SwitchRow}" Content="Flash the taskbar button" IsChecked="{Binding FlashTaskbar}" />
                             <CheckBox Style="{StaticResource SwitchRow}" Content="Unread badge on the taskbar icon" IsChecked="{Binding TaskbarBadge}" />
                             <CheckBox Style="{StaticResource SwitchRow}" Content="Count muted chats in badges" IsChecked="{Binding CountMuted}" />
+                            <CheckBox Style="{StaticResource SwitchRow}" Content="One notification per chat, then quiet for 10 minutes (mentions still notify)" IsChecked="{Binding QuietRepeats}"
+                                      Visibility="{Binding IsWhatsApp, Converter={StaticResource Vis}}" />
                         </StackPanel>
                     </Border>
                     <TextBlock Text="{Binding DefaultsTitle}" Style="{StaticResource Text.Section}" Margin="0,22,0,8" />
@@ -273,7 +275,7 @@
                             <CheckBox Style="{StaticResource SwitchRow}" Content="Send with Enter (Shift+Enter for a new line)" IsChecked="{Binding SendWithEnter}" />
                             <TextBlock Style="{StaticResource Hint}" Text="When off, Ctrl+Enter sends and Enter inserts a new line." />
                             <CheckBox Style="{StaticResource SwitchRow}" Content="Spell check while typing" IsChecked="{Binding SpellCheck}" />
-                            <CheckBox Style="{StaticResource SwitchRow}" Content="Generate link previews when sending" IsChecked="{Binding LinkPreviews}" Visibility="{Binding IsTelegram, Converter={StaticResource Vis}}" />
+                            <CheckBox Style="{StaticResource SwitchRow}" Content="Generate link previews when sending" IsChecked="{Binding LinkPreviews}" />
                             <TextBlock Style="{StaticResource Hint}" Margin="0,4,0,8" Visibility="{Binding IsWhatsApp, Converter={StaticResource Vis}}"
                                        Text="Chats you read here are marked as read on your phone too. Read receipts (blue ticks) follow the privacy setting on your phone." />
                             <Grid Margin="0,9" Visibility="{Binding IsTelegram, Converter={StaticResource Vis}}">

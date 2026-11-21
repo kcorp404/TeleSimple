@@ -133,7 +133,9 @@ public sealed class AppHost
         TdSession session;
         if (account.Platform == Platform.WhatsApp)
         {
-            session = new WaSession(Paths, slot);
+            WaSession.ImageProbe ??= ImageTools.Probe;
+            WaSession.ThumbnailFromBytes ??= ImageTools.ThumbnailFromBytes;
+            session = new WaSession(Paths, slot) { QuietRepeatNotifications = Settings.Current.WhatsAppQuietRepeats };
         }
         else
         {

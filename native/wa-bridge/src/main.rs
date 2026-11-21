@@ -22,7 +22,7 @@ use whatsapp_rust::upload::UploadOptions;
 use wacore::download::MediaType;
 use wacore::store::DevicePropsOverride;
 use wacore::types::call::CallAction;
-use whatsapp_rust::features::{GroupCreateOptions, GroupParticipantOptions, GroupSubject, PollVoteCiphertext, message_key, message_range};
+use whatsapp_rust::features::{GroupCreateOptions, GroupParticipantOptions, GroupSubject, MediaRetryResult, MediaReuploadRequest, PollVoteCiphertext, message_key, message_range};
 
 type Out = mpsc::UnboundedSender<String>;
 
@@ -114,7 +114,11 @@ fn parse_jid(s: &str) -> anyhow::Result<Jid> {
 
 /// Normalises one WhatsApp message into TeleSimple's JSON shape.
 fn message_json(chat: &str, id: &str, sender: &str, from_me: bool, ts: i64, push_name: &str, msg: &wa::Message) -> Option<Value> {
-    let m = msg.get_base_message();
+    let mut m = msg.get_base_message();
+    // Album photos/videos arrive wrapped as associated children of an album parent.
+    if let Some(child) = m.associated_child_message.as_option().and_then(|f| f.message.as_option()) {
+        m = child.get_base_message();
+    }
     let mut v = json!({
         "chat": chat, "id": id, "sender": sender, "from_me": from_me, "ts": ts, "push_name": push_name,
     });
@@ -127,6 +131,12 @@ fn message_json(chat: &str, id: &str, sender: &str, from_me: bool, ts: i64, push
         if kind == 0 {
             o.insert("kind".into(), json!("revoke"));
             o.insert("target".into(), json!(target));
+            return Some(v);
+        }
+        if kind == 3 {
+            // Disappearing-messages timer changed (0 = off).
+            o.insert("kind".into(), json!("ephemeral"));
+            o.insert("expiration".into(), json!(p.ephemeral_expiration.unwrap_or(0)));
             return Some(v);
         }
         if let Some(edited) = p.edited_message.as_option() {
@@ -143,6 +153,12 @@ fn message_json(chat: &str, id: &str, sender: &str, from_me: bool, ts: i64, push
         o.insert("target".into(), json!(target));
         o.insert("emoji".into(), json!(r.text.clone().unwrap_or_default()));
         return Some(v);
+    }
+
+    // Housekeeping that WhatsApp's own clients never show as a bubble.
+    if m.keep_in_chat_message.is_set() || m.pin_in_chat_message.is_set() || m.enc_reaction_message.is_set()
+        || m.album_message.is_set() || m.message_history_notice.is_set() {
+        return None;
     }
 
     let mut context: Option<&wa::ContextInfo> = None;
@@ -169,6 +185,16 @@ fn message_json(chat: &str, id: &str, sender: &str, from_me: bool, ts: i64, push
         let gif = i.gif_playback.unwrap_or(false);
         o.insert("kind".into(), json!(if gif { "gif" } else { "video" }));
         o.insert("caption".into(), json!(i.caption.clone().unwrap_or_default()));
+        o.insert("mime".into(), json!(i.mimetype.clone().unwrap_or_default()));
+        o.insert("size".into(), json!(i.file_length.unwrap_or(0)));
+        o.insert("width".into(), json!(i.width.unwrap_or(0)));
+        o.insert("height".into(), json!(i.height.unwrap_or(0)));
+        o.insert("seconds".into(), json!(i.seconds.unwrap_or(0)));
+        if let Some(t) = &i.jpeg_thumbnail { o.insert("thumb".into(), json!(B64.encode(t))); }
+        context = i.context_info.as_option();
+    } else if let Some(i) = m.ptv_message.as_option() {
+        // Round "video note".
+        o.insert("kind".into(), json!("video_note"));
         o.insert("mime".into(), json!(i.mimetype.clone().unwrap_or_default()));
         o.insert("size".into(), json!(i.file_length.unwrap_or(0)));
         o.insert("width".into(), json!(i.width.unwrap_or(0)));
@@ -203,6 +229,30 @@ fn message_json(chat: &str, id: &str, sender: &str, from_me: bool, ts: i64, push
         o.insert("lat".into(), json!(l.degrees_latitude.unwrap_or(0.0)));
         o.insert("lon".into(), json!(l.degrees_longitude.unwrap_or(0.0)));
         o.insert("text".into(), json!(l.name.clone().or(l.address.clone()).unwrap_or_default()));
+    } else if let Some(l) = m.live_location_message.as_option() {
+        o.insert("kind".into(), json!("location"));
+        o.insert("live".into(), json!(true));
+        o.insert("lat".into(), json!(l.degrees_latitude.unwrap_or(0.0)));
+        o.insert("lon".into(), json!(l.degrees_longitude.unwrap_or(0.0)));
+        o.insert("text".into(), json!(l.caption.clone().unwrap_or_default()));
+        context = l.context_info.as_option();
+    } else if let Some(g) = m.group_invite_message.as_option() {
+        let name = g.group_name.clone().unwrap_or_else(|| "a group".into());
+        let caption = g.caption.clone().unwrap_or_default();
+        o.insert("kind".into(), json!("text"));
+        o.insert("text".into(), json!(if caption.is_empty() { format!("Invitation to join \"{name}\"") } else { format!("Invitation to join \"{name}\"\n{caption}") }));
+        context = g.context_info.as_option();
+    } else if let Some(ev) = m.event_message.as_option() {
+        let mut text = format!("📅 {}", ev.name.clone().unwrap_or_else(|| "Event".into()));
+        if let Some(d) = ev.description.clone().filter(|d| !d.is_empty()) { text.push('\n'); text.push_str(&d); }
+        if ev.is_canceled.unwrap_or(false) { text.push_str("\n(cancelled)"); }
+        o.insert("kind".into(), json!("text"));
+        o.insert("text".into(), json!(text));
+        o.insert("event_start".into(), json!(ev.start_time.unwrap_or(0)));
+        context = ev.context_info.as_option();
+    } else if let Some(sc) = m.scheduled_call_creation_message.as_option() {
+        o.insert("kind".into(), json!("text"));
+        o.insert("text".into(), json!(format!("📞 Scheduled call: {}", sc.title.clone().unwrap_or_default())));
     } else if let Some(c) = m.contact_message.as_option() {
         o.insert("kind".into(), json!("contact"));
         o.insert("text".into(), json!(c.display_name.clone().unwrap_or_default()));
@@ -235,7 +285,7 @@ fn message_json(chat: &str, id: &str, sender: &str, from_me: bool, ts: i64, push
         o.insert("kind".into(), json!("unsupported"));
     }
 
-    if matches!(o.get("kind").and_then(|k| k.as_str()), Some("image" | "video" | "gif" | "audio" | "voice" | "document" | "sticker")) {
+    if matches!(o.get("kind").and_then(|k| k.as_str()), Some("image" | "video" | "gif" | "audio" | "voice" | "document" | "sticker" | "video_note")) {
         o.insert("blob".into(), json!(B64.encode(m.encode_to_vec())));
     }
     if let Some(ctx) = context {
@@ -247,6 +297,8 @@ fn message_json(chat: &str, id: &str, sender: &str, from_me: bool, ts: i64, push
             }
         }
         if ctx.is_forwarded.unwrap_or(false) { o.insert("forwarded".into(), json!(true)); }
+        if !ctx.mentioned_jid.is_empty() { o.insert("mentions".into(), json!(ctx.mentioned_jid)); }
+        if let Some(exp) = ctx.expiration.filter(|x| *x > 0) { o.insert("expiration".into(), json!(exp)); }
     }
     Some(v)
 }
@@ -294,6 +346,7 @@ fn emit_history(out: &Out, hs: &wa::HistorySync) {
     if !calls.is_empty() {
         emit(out, json!({"t": "call_log", "calls": calls}));
     }
+    let sync_type = format!("{:?}", hs.sync_type);
     for c in &hs.conversations {
         let mut messages = Vec::new();
         for hm in &c.messages {
@@ -312,12 +365,14 @@ fn emit_history(out: &Out, hs: &wa::HistorySync) {
             "jid": c.id,
             "name": c.name.clone().or(c.display_name.clone()).unwrap_or_default(),
             "ts": c.conversation_timestamp.or(c.last_msg_timestamp).unwrap_or(0),
-            "unread": c.unread_count.unwrap_or(0),
-            "marked_unread": c.marked_as_unread.unwrap_or(false),
-            "pinned": c.pinned.unwrap_or(0),
-            "mute_end": c.mute_end_time.unwrap_or(0),
-            "archived": c.archived.unwrap_or(false),
-            "read_only": c.read_only.unwrap_or(false),
+            "sync_type": sync_type,
+            "unread": c.unread_count,
+            "marked_unread": c.marked_as_unread,
+            "pinned": c.pinned,
+            "mute_end": c.mute_end_time,
+            "archived": c.archived,
+            "read_only": c.read_only,
+            "ephemeral": c.ephemeral_expiration,
             "description": c.description.clone().unwrap_or_default(),
             "pn": c.pn_jid.clone().unwrap_or_default(),
             "lid": c.lid_jid.clone().unwrap_or_default(),
@@ -341,9 +396,9 @@ async fn handle_event(event: Arc<Event>, client: Arc<Client>, out: Out, connecte
         }
         Event::Disconnected(_) => emit(&out, json!({"t": "disconnected"})),
         Event::LoggedOut(_) => emit(&out, json!({"t": "logged_out"})),
-        Event::StreamReplaced(_) => emit(&out, json!({"t": "error", "error": "Another WhatsApp Web session replaced this one."})),
-        Event::TemporaryBan(b) => emit(&out, json!({"t": "error", "error": format!("Temporarily banned by WhatsApp: {b:?}")})),
-        Event::ClientOutdated(_) => emit(&out, json!({"t": "error", "error": "WhatsApp reports this client version is outdated."})),
+        Event::StreamReplaced(_) => emit(&out, json!({"t": "replaced"})),
+        Event::TemporaryBan(b) => emit(&out, json!({"t": "banned", "detail": format!("{b:?}")})),
+        Event::ClientOutdated(_) => emit(&out, json!({"t": "outdated"})),
         Event::Messages(batch) => {
             for m in batch.messages.iter() {
                 let info = &m.info;
@@ -415,6 +470,68 @@ fn s<'a>(v: &'a Value, k: &str) -> &'a str {
     v.get(k).and_then(|x| x.as_str()).unwrap_or("")
 }
 
+fn u32_of(v: &Value, k: &str) -> u32 {
+    v.get(k).and_then(|x| x.as_u64()).unwrap_or(0) as u32
+}
+
+/// Context for an outgoing message: quote, disappearing timer, mentions. None when empty.
+fn context_of(cmd: &Value) -> Option<wa::ContextInfo> {
+    let mut ctx = wa::ContextInfo::default();
+    let mut any = false;
+    let reply_id = s(cmd, "reply_to");
+    if !reply_id.is_empty() {
+        ctx.stanza_id = Some(reply_id.to_string());
+        let rs = s(cmd, "reply_sender");
+        if !rs.is_empty() { ctx.participant = Some(rs.to_string()); }
+        ctx.quoted_message = MessageField::some(wa::Message::text(s(cmd, "reply_text").to_string()));
+        any = true;
+    }
+    let exp = u32_of(cmd, "expiration");
+    if exp > 0 { ctx.expiration = Some(exp); any = true; }
+    if let Some(list) = cmd.get("mentions").and_then(|v| v.as_array()) {
+        ctx.mentioned_jid = list.iter().filter_map(|x| x.as_str().map(String::from)).collect();
+        if !ctx.mentioned_jid.is_empty() { any = true; }
+    }
+    any.then_some(ctx)
+}
+
+fn downloadable_of(msg: &wa::Message) -> anyhow::Result<&dyn Downloadable> {
+    Ok(if let Some(x) = msg.image_message.as_option() { x }
+        else if let Some(x) = msg.video_message.as_option() { x }
+        else if let Some(x) = msg.ptv_message.as_option() { x }
+        else if let Some(x) = msg.audio_message.as_option() { x }
+        else if let Some(x) = msg.document_message.as_option() { x }
+        else if let Some(x) = msg.sticker_message.as_option() { x }
+        else { anyhow::bail!("message has no downloadable media") })
+}
+
+fn media_key_of(msg: &wa::Message) -> Option<Vec<u8>> {
+    msg.image_message.as_option().and_then(|x| x.media_key.clone())
+        .or_else(|| msg.video_message.as_option().and_then(|x| x.media_key.clone()))
+        .or_else(|| msg.ptv_message.as_option().and_then(|x| x.media_key.clone()))
+        .or_else(|| msg.audio_message.as_option().and_then(|x| x.media_key.clone()))
+        .or_else(|| msg.document_message.as_option().and_then(|x| x.media_key.clone()))
+        .or_else(|| msg.sticker_message.as_option().and_then(|x| x.media_key.clone()))
+}
+
+fn set_direct_path(msg: &mut wa::Message, dp: String) {
+    macro_rules! apply { ($f:ident) => { if let Some(x) = msg.$f.as_option_mut() { x.direct_path = Some(dp.clone()); x.url = None; } } }
+    apply!(image_message); apply!(video_message); apply!(ptv_message); apply!(audio_message); apply!(document_message); apply!(sticker_message);
+}
+
+/// Streams decrypted media straight to disk (no whole-file buffer in memory).
+async fn download_to(client: &Arc<Client>, msg: &wa::Message, path: &str) -> anyhow::Result<u64> {
+    let d = downloadable_of(msg)?;
+    let file = std::fs::OpenOptions::new().create(true).read(true).write(true).truncate(true).open(path)?;
+    let file = client.download_to_writer(d, file).await?;
+    Ok(file.metadata()?.len())
+}
+
+fn looks_expired(e: &anyhow::Error) -> bool {
+    let text = format!("{e:#}");
+    text.contains("rejected the media reference") || text.contains(" 404") || text.contains(" 410") || text.contains("403")
+}
+
 async fn run_command(client: Arc<Client>, cmd: Value) -> anyhow::Result<Value> {
     let name = s(&cmd, "cmd");
     match name {
@@ -426,16 +543,24 @@ async fn run_command(client: Arc<Client>, cmd: Value) -> anyhow::Result<Value> {
         "send_text" => {
             let chat = parse_jid(s(&cmd, "chat"))?;
             let text = s(&cmd, "text").to_string();
-            let reply_id = s(&cmd, "reply_to");
-            let msg = if reply_id.is_empty() {
+            let link = s(&cmd, "link_url").to_string();
+            let ctx = context_of(&cmd);
+            let msg = if ctx.is_none() && link.is_empty() {
                 wa::Message::text(text)
             } else {
-                let mut ctx = wa::ContextInfo::default();
-                ctx.stanza_id = Some(reply_id.to_string());
-                let rs = s(&cmd, "reply_sender");
-                if !rs.is_empty() { ctx.participant = Some(rs.to_string()); }
-                ctx.quoted_message = MessageField::some(wa::Message::text(s(&cmd, "reply_text").to_string()));
-                wa::Message::text_with_context(text, ctx)
+                let mut ext = wa::message::ExtendedTextMessage { text: Some(text), ..Default::default() };
+                if let Some(ctx) = ctx { ext.context_info = MessageField::some(ctx); }
+                if !link.is_empty() {
+                    // Link preview built on this PC, like WhatsApp Web does.
+                    ext.matched_text = Some(link);
+                    let title = s(&cmd, "link_title");
+                    if !title.is_empty() { ext.title = Some(title.to_string()); }
+                    let desc = s(&cmd, "link_desc");
+                    if !desc.is_empty() { ext.description = Some(desc.to_string()); }
+                    let thumb = b64(&cmd, "link_thumb");
+                    if !thumb.is_empty() { ext.jpeg_thumbnail = Some(thumb); }
+                }
+                wa::Message { extended_text_message: MessageField::some(ext), ..Default::default() }
             };
             let r = client.send_message(chat, msg).await.map_err(|e| anyhow::anyhow!("{e:?}"))?;
             Ok(json!({"message_id": r.message_id}))
@@ -520,17 +645,47 @@ async fn run_command(client: Arc<Client>, cmd: Value) -> anyhow::Result<Value> {
         }
         "download" => {
             let bytes = B64.decode(s(&cmd, "blob"))?;
-            let msg = wa::Message::decode_from_slice(&bytes).map_err(|e| anyhow::anyhow!("{e:?}"))?;
-            let d: &dyn Downloadable = if let Some(x) = msg.image_message.as_option() { x }
-                else if let Some(x) = msg.video_message.as_option() { x }
-                else if let Some(x) = msg.audio_message.as_option() { x }
-                else if let Some(x) = msg.document_message.as_option() { x }
-                else if let Some(x) = msg.sticker_message.as_option() { x }
-                else { anyhow::bail!("message has no downloadable media") };
-            let data = client.download(d).await.map_err(|e| anyhow::anyhow!("{e:?}"))?;
-            let path = s(&cmd, "path");
-            tokio::fs::write(path, &data).await?;
-            Ok(json!({"path": path, "size": data.len()}))
+            let mut msg = wa::Message::decode_from_slice(&bytes).map_err(|e| anyhow::anyhow!("{e:?}"))?;
+            let path = s(&cmd, "path").to_string();
+            match download_to(&client, &msg, &path).await {
+                Ok(n) => Ok(json!({"path": path, "size": n})),
+                Err(e) if looks_expired(&e) && !s(&cmd, "msg_id").is_empty() => {
+                    // Old media: ask the sender's phone to upload it again (needs that phone online).
+                    let chat = parse_jid(s(&cmd, "chat"))?;
+                    let participant = match s(&cmd, "sender") { "" => None, x => Some(parse_jid(x)?) };
+                    let key = media_key_of(&msg).ok_or_else(|| anyhow::anyhow!("This media has no key."))?;
+                    let req = MediaReuploadRequest {
+                        msg_id: s(&cmd, "msg_id"),
+                        chat_jid: &chat,
+                        media_key: &key,
+                        is_from_me: cmd.get("from_me").and_then(|b| b.as_bool()).unwrap_or(false),
+                        participant: participant.as_ref(),
+                    };
+                    match client.media_reupload().request(&req).await.map_err(|e| anyhow::anyhow!("{e}"))? {
+                        MediaRetryResult::Success { direct_path } => {
+                            set_direct_path(&mut msg, direct_path);
+                            let n = download_to(&client, &msg, &path).await?;
+                            Ok(json!({"path": path, "size": n, "blob": B64.encode(msg.encode_to_vec())}))
+                        }
+                        MediaRetryResult::NotFound => anyhow::bail!("This media is no longer on the sender's phone."),
+                        _ => anyhow::bail!("This media has expired and the sender's phone couldn't upload it again."),
+                    }
+                }
+                Err(e) => Err(e),
+            }
+        }
+        "fetch_history" => {
+            // On-demand history from the phone, older than the oldest message stored here.
+            let chat = parse_jid(s(&cmd, "chat"))?;
+            let from_me = cmd.get("from_me").and_then(|b| b.as_bool()).unwrap_or(false);
+            let ts_ms = cmd.get("ts_ms").and_then(|x| x.as_i64()).unwrap_or(0);
+            let count = cmd.get("count").and_then(|x| x.as_i64()).unwrap_or(50) as i32;
+            let request = client.fetch_message_history(&chat, s(&cmd, "oldest_id"), from_me, ts_ms, count).await?;
+            Ok(json!({"request_id": request}))
+        }
+        "reconnect" => {
+            client.reconnect_immediately().await;
+            Ok(json!({}))
         }
         "send_media" => {
             let chat = parse_jid(s(&cmd, "chat"))?;
@@ -540,6 +695,12 @@ async fn run_command(client: Arc<Client>, cmd: Value) -> anyhow::Result<Value> {
             let mime = s(&cmd, "mime").to_string();
             let caption = s(&cmd, "caption").to_string();
             let media_type = match kind { "image" => MediaType::Image, "video" => MediaType::Video, "audio" | "voice" => MediaType::Audio, _ => MediaType::Document };
+            let ctx = context_of(&cmd);
+            let width = u32_of(&cmd, "width");
+            let height = u32_of(&cmd, "height");
+            let seconds = u32_of(&cmd, "seconds");
+            let thumb = b64(&cmd, "thumb");
+            let waveform = b64(&cmd, "waveform");
             let size = data.len() as u64;
             let up = client.upload(data, media_type, UploadOptions::default()).await.map_err(|e| anyhow::anyhow!("{e:?}"))?;
             let mut msg = wa::Message::default();
@@ -550,6 +711,9 @@ async fn run_command(client: Arc<Client>, cmd: Value) -> anyhow::Result<Value> {
                     i.file_enc_sha256 = Some(up.file_enc_sha256.to_vec()); i.file_sha256 = Some(up.file_sha256.to_vec());
                     i.file_length = Some(size); i.mimetype = Some(mime); i.media_key_timestamp = Some(up.media_key_timestamp);
                     if !caption.is_empty() { i.caption = Some(caption); }
+                    if width > 0 && height > 0 { i.width = Some(width); i.height = Some(height); }
+                    if !thumb.is_empty() { i.jpeg_thumbnail = Some(thumb.clone()); }
+                    if let Some(c) = ctx.clone() { i.context_info = MessageField::some(c); }
                     msg.image_message = MessageField::some(i);
                 }
                 "video" => {
@@ -558,6 +722,10 @@ async fn run_command(client: Arc<Client>, cmd: Value) -> anyhow::Result<Value> {
                     i.file_enc_sha256 = Some(up.file_enc_sha256.to_vec()); i.file_sha256 = Some(up.file_sha256.to_vec());
                     i.file_length = Some(size); i.mimetype = Some(mime); i.media_key_timestamp = Some(up.media_key_timestamp);
                     if !caption.is_empty() { i.caption = Some(caption); }
+                    if width > 0 && height > 0 { i.width = Some(width); i.height = Some(height); }
+                    if seconds > 0 { i.seconds = Some(seconds); }
+                    if !thumb.is_empty() { i.jpeg_thumbnail = Some(thumb.clone()); }
+                    if let Some(c) = ctx.clone() { i.context_info = MessageField::some(c); }
                     msg.video_message = MessageField::some(i);
                 }
                 "audio" | "voice" => {
@@ -566,6 +734,9 @@ async fn run_command(client: Arc<Client>, cmd: Value) -> anyhow::Result<Value> {
                     i.file_enc_sha256 = Some(up.file_enc_sha256.to_vec()); i.file_sha256 = Some(up.file_sha256.to_vec());
                     i.file_length = Some(size); i.mimetype = Some(mime); i.media_key_timestamp = Some(up.media_key_timestamp);
                     i.ptt = Some(kind == "voice");
+                    if seconds > 0 { i.seconds = Some(seconds); }
+                    if !waveform.is_empty() { i.waveform = Some(waveform.clone()); }
+                    if let Some(c) = ctx.clone() { i.context_info = MessageField::some(c); }
                     msg.audio_message = MessageField::some(i);
                 }
                 _ => {
@@ -576,6 +747,8 @@ async fn run_command(client: Arc<Client>, cmd: Value) -> anyhow::Result<Value> {
                     let file_name = s(&cmd, "file_name").to_string();
                     i.file_name = Some(file_name.clone()); i.title = Some(file_name);
                     if !caption.is_empty() { i.caption = Some(caption); }
+                    if !thumb.is_empty() { i.jpeg_thumbnail = Some(thumb.clone()); }
+                    if let Some(c) = ctx.clone() { i.context_info = MessageField::some(c); }
                     msg.document_message = MessageField::some(i);
                 }
             }

@@ -123,6 +123,14 @@ TdSession (TDLib)          WaSession : TdSession
   linked device an initial history sync and live traffic only, so this local copy *is* the history.
 - Formatting: the composer keeps TDLib markdown; `WaFormatting` converts entities to WhatsApp
   markup (`*bold*`, `_italic_`, `~strike~`, `` `code` ``, ```` ``` ````) and parses incoming markup back.
+- Daily-use behaviour (`WaSession.Daily.cs`): the bridge is supervised (auto-restart with backoff,
+  reconnect on network change, no reconnect fight after "stream replaced"); sends are queued per
+  chat so they leave in order; history-sync chunks only change fields that are present and
+  on-demand chunks only add messages; unread totals are coalesced (150 ms) during sync; a LID chat
+  is merged into the phone-number chat as soon as WhatsApp reveals the mapping.
+- Local store: AES-256-GCM sealed files and history lines (DPAPI-protected key in `wa.key`,
+  plaintext from older versions migrated once); at most 24 chats' messages in memory, others read
+  from disk; searches stream from disk without caching.
 - Linking: QR (`qr` events) or the 8-character phone pairing code (`pair_phone`). A linked account
   opens offline-first from its local store and reconnects in the background.
 - Names come from the phone's address book (app-state `contact` mutations), then push names;

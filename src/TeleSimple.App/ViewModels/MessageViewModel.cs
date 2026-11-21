@@ -198,7 +198,9 @@ public sealed partial class MessageViewModel : TimelineItem
             SendError = string.IsNullOrEmpty(f.Error?.Message) ? "Not sent" : TdErrors.Describe(f.Error);
         }
         else if (states.Any(s => s is TdApi.MessageSendingState.MessageSendingStatePending)) Delivery = DeliveryState.Pending;
-        else Delivery = Message.Id <= chat.LastReadOutboxMessageId ? DeliveryState.Read : DeliveryState.Sent;
+        else Delivery = Message.Id <= chat.LastReadOutboxMessageId ? DeliveryState.Read
+            : _session is Core.WhatsApp.WaSession wa && Message.Id <= wa.LastDeliveredOf(chat.Id) ? DeliveryState.Delivered
+            : DeliveryState.Sent;
     }
 
     private void Build()

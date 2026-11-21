@@ -1,3 +1,22 @@
+# TeleSimple 0.9.0-beta.3 — WhatsApp daily-use update
+
+WhatsApp accounts behave more like a full replacement client:
+
+- **Older history**: scrolling past what's stored asks your phone for older messages (phone online; rate-limited).
+- **Media**: expired photos/videos are re-requested from the sender's phone; large files stream to disk instead of
+  memory; what you send now carries dimensions, a preview thumbnail, duration and the voice waveform, and replies
+  with media keep their quote.
+- **More message types**: albums, round video messages, live locations, group invites, events, disappearing-message
+  changes. Invisible housekeeping messages no longer show as "unsupported".
+- **Link previews** on links you send (fetched from this PC; uses the existing setting).
+- **Mentions** show names; mentions and replies to you notify even in muted groups. Optional quiet mode: one
+  notification per chat, then silence for 10 minutes.
+- **Ticks**: delivered (grey) and read are now distinct.
+- **Stability**: messages to a chat send in order; history sync no longer resets pins/mute/archive/unread; duplicate
+  chats for the same person are merged; reconnects after network changes; the WhatsApp component restarts itself if
+  it stops; a calm banner (with "Use here") when the same link becomes active elsewhere.
+- **Privacy**: local WhatsApp history is now encrypted at rest with a key protected by Windows.
+
 # TeleSimple 0.9.0-beta.1 — release notes
 
 First public beta of TeleSimple, an unofficial native Windows Telegram client built on TDLib 1.8.69.
