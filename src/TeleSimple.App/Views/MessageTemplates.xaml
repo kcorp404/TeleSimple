@@ -111,7 +111,7 @@
                                  Visibility="{Binding File.IsBusy, Converter={StaticResource Vis}}" />
             </Grid>
             <StackPanel Grid.Column="1" Margin="12,0,4,0" VerticalAlignment="Center">
-                <TextBlock Text="{Binding Name}" Style="{StaticResource Text.Base}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" MaxWidth="320" />
+                <TextBlock ui:RichText.Plain="{Binding Name}" Style="{StaticResource Text.Base}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" MaxWidth="320" />
                 <TextBlock x:Name="Status" Text="{Binding File.StatusText}" Style="{StaticResource Text.Caption}" />
             </StackPanel>
         </Grid>

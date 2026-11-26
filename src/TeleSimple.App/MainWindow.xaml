@@ -69,7 +69,7 @@
                         <Border.Effect><DropShadowEffect BlurRadius="20" ShadowDepth="4" Direction="270" Opacity="0.22" /></Border.Effect>
                         <StackPanel Orientation="Horizontal">
                             <TextBlock x:Name="Icon" Text="&#xE73E;" Style="{StaticResource Icon}" FontSize="13" Foreground="{DynamicResource Bg.Surface}" Margin="0,0,10,0" />
-                            <TextBlock Text="{Binding Message}" Foreground="{DynamicResource Bg.Surface}" TextWrapping="Wrap" MaxWidth="400" VerticalAlignment="Center" />
+                            <TextBlock ui:RichText.Plain="{Binding Message}" Foreground="{DynamicResource Bg.Surface}" TextWrapping="Wrap" MaxWidth="400" VerticalAlignment="Center" />
                             <Button Style="{StaticResource Btn.Link}" Content="{Binding ActionLabel}" Command="{Binding InvokeCommand}" Margin="12,0,0,0" Foreground="{DynamicResource Bg.Surface}" FontWeight="SemiBold"
                                     Visibility="{Binding ActionLabel, Converter={StaticResource Vis}}" />
                             <Button Style="{StaticResource Btn.IconSmall}" Content="&#xE711;" Command="{Binding DismissCommand}" Margin="10,0,-6,0" Foreground="{DynamicResource Bg.Surface}" ToolTip="Dismiss" />

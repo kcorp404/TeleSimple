@@ -451,7 +451,7 @@ public sealed partial class WaSession
         }
     }
 
-    private static string? Trim(string? s, int max) => string.IsNullOrWhiteSpace(s) ? null : s.Length <= max ? s : s[..max] + "…";
+    private static string? Trim(string? s, int max) => string.IsNullOrWhiteSpace(s) ? null : s.Length <= max ? s : TextTools.TruncateSafe(s, max) + "…";
 
     /// <summary>Don't let a link make this PC fetch something on the local network.</summary>
     private static bool IsPrivateHost(Uri uri)

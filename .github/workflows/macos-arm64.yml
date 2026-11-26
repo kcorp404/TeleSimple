@@ -1,0 +1,88 @@
+# Builds everything in TeleSimple that runs on macOS (Apple silicon):
+#   - the WhatsApp bridge (native/wa-bridge, Rust + whatsapp-rust) as a native arm64 binary
+#   - TeleSimple.Core (sessions, WhatsApp engine, storage) on .NET 10, with its full test suite
+#     run against the real TDLib (tdlib.native.osx-arm64)
+# The desktop app itself (src/TeleSimple.App) is WPF, which is Windows-only, so it isn't built here.
+name: macOS arm64
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: macos-arm64-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_NOLOGO: "true"
+  DOTNET_CLI_TELEMETRY_OPTOUT: "true"
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    runs-on: macos-15   # Apple silicon (arm64)
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Confirm architecture
+        run: |
+          uname -m
+          test "$(uname -m)" = "arm64"
+
+      # ---- WhatsApp bridge ---------------------------------------------------------------
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: native/wa-bridge
+
+      - name: Build WhatsApp bridge (release, aarch64-apple-darwin)
+        working-directory: native/wa-bridge
+        run: cargo build --release --locked --target aarch64-apple-darwin
+
+      - name: Check the bridge binary
+        run: |
+          BIN=native/wa-bridge/target/aarch64-apple-darwin/release/telesimple-wa
+          file "$BIN"
+          file "$BIN" | grep -q "arm64"
+          ls -lh "$BIN"
+
+      # ---- Cross-platform core -----------------------------------------------------------
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Build TeleSimple.Core
+        run: dotnet build src/TeleSimple.Core/TeleSimple.Core.csproj -c Release
+
+      - name: Test TeleSimple.Core (real TDLib on arm64)
+        run: dotnet test tests/TeleSimple.Tests/TeleSimple.Tests.csproj -c Release --logger "trx;LogFileName=results.trx" --results-directory test-results
+
+      - name: Package
+        run: |
+          mkdir -p dist/telesimple-macos-arm64
+          cp native/wa-bridge/target/aarch64-apple-darwin/release/telesimple-wa dist/telesimple-macos-arm64/
+          dotnet publish src/TeleSimple.Core/TeleSimple.Core.csproj -c Release -o dist/telesimple-macos-arm64/core
+          cp LICENSE LICENSE-NOTICE.txt dist/telesimple-macos-arm64/
+          tar -C dist -czf dist/telesimple-macos-arm64.tar.gz telesimple-macos-arm64
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: telesimple-macos-arm64
+          path: dist/telesimple-macos-arm64.tar.gz
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: test-results-macos-arm64
+          path: test-results
+          if-no-files-found: ignore

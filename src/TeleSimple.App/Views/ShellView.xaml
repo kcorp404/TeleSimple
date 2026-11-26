@@ -67,9 +67,9 @@
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
                         <TextBlock x:Name="Preview" Style="{StaticResource Text.Muted}" TextTrimming="CharacterEllipsis" Margin="0,0,8,0">
-                            <Run x:Name="Prefix" Text="{Binding PrefixText, Mode=OneWay}" Foreground="{DynamicResource Text.Primary}" /><Run Text="{Binding Preview, Mode=OneWay}" />
+                            <Span x:Name="Prefix" ui:RichText.Plain="{Binding PrefixText, Mode=OneWay}" Foreground="{DynamicResource Text.Primary}" /><Span ui:RichText.Plain="{Binding Preview, Mode=OneWay}" />
                         </TextBlock>
-                        <TextBlock x:Name="Typing" Text="{Binding TypingText}" Foreground="{DynamicResource Accent}" Visibility="Collapsed" TextTrimming="CharacterEllipsis" Margin="0,0,8,0"
+                        <TextBlock x:Name="Typing" ui:RichText.Plain="{Binding TypingText}" Foreground="{DynamicResource Accent}" Visibility="Collapsed" TextTrimming="CharacterEllipsis" Margin="0,0,8,0"
                                    FontSize="{DynamicResource Font.Body}" />
                         <StackPanel Grid.Column="1" Orientation="Horizontal">
                             <Border Style="{StaticResource Badge}" Width="20" Padding="0" Margin="0,0,4,0" Visibility="{Binding HasMention, Converter={StaticResource Vis}}">
@@ -126,7 +126,7 @@
                 <ui:Avatar Model="{Binding Avatar}" Size="40" />
                 <StackPanel Grid.Column="1" Margin="12,0,8,0" VerticalAlignment="Center">
                     <TextBlock ui:RichText.Plain="{Binding Title}" Style="{StaticResource Text.Title}" FontSize="13.5" />
-                    <TextBlock Text="{Binding Subtitle}" Style="{StaticResource Text.Muted}" FontSize="{DynamicResource Font.Small}" />
+                    <TextBlock ui:RichText.Plain="{Binding Subtitle}" Style="{StaticResource Text.Muted}" FontSize="{DynamicResource Font.Small}" />
                 </StackPanel>
                 <TextBlock Grid.Column="2" Text="{Binding Stamp}" Style="{StaticResource Text.Caption}" VerticalAlignment="Top" Margin="0,2,0,0" />
             </Grid>

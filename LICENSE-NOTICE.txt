@@ -9,8 +9,8 @@ of the WhatsApp Web multi-device protocol. WhatsApp's Terms of Service do not pe
 clients and accounts using them may be restricted. Use WhatsApp in TeleSimple at your own risk.
 
 TeleSimple connects to Telegram using TDLib, Telegram's official open-source client library, and
-your own Telegram API credentials. It contains no telemetry or analytics and does not contact any
-server other than Telegram's (and WhatsApp's, for WhatsApp accounts).
+your own Telegram API credentials. It contains no telemetry or analytics. It contacts Telegram's servers (and
+WhatsApp's, for WhatsApp accounts), and GitHub to download the emoji font.
 
 Encryption: Telegram cloud chats are protected by Telegram's client–server encryption (MTProto)
 and are stored on Telegram's servers; only Secret Chats are end-to-end encrypted. WhatsApp
@@ -29,7 +29,11 @@ Third-party components
 - Newtonsoft.Json — MIT
 - CommunityToolkit.Mvvm — MIT
 - Microsoft.Toolkit.Uwp.Notifications — MIT
-- Emoji.Wpf — WTFPL — https://github.com/samhocevar/emoji.wpf
+- Unicode emoji data (emoji-test, names and ordering) — Unicode License v3 — https://www.unicode.org/license.txt
+- Apple Color Emoji — copyright Apple Inc. — NOT included in this installer and NOT licensed by Apple to TeleSimple.
+  Setup and the app download it from the third-party project https://github.com/samuelngs/apple-emoji-ttf into
+  TeleSimple's data folder. Apple's terms may restrict its use on non-Apple devices; you use it at your own risk.
+  TeleSimple isn't affiliated with or endorsed by Apple. Without it, emoji come from the Windows font.
 - QRCoder — MIT — https://github.com/codebude/QRCoder
 - .NET runtime and WPF — MIT
 - Microsoft Visual C++ runtime — redistributed under the Microsoft Visual Studio redistribution terms
@@ -42,3 +46,8 @@ Third-party components
 - whatsapp-rust, wacore, waproto, whatsapp-rust-sqlite-storage — MIT — https://github.com/oxidezap/whatsapp-rust
   (telesimple-wa.exe also statically links the Rust crates listed by `cargo tree` in native/wa-bridge,
   under MIT / Apache-2.0 / BSD-style licences, including tokio, serde, rusqlite and SQLite (public domain))
+- Apple Color Emoji — © Apple Inc. NOT included in this repository or the installer: Setup downloads it from
+  https://github.com/samuelngs/apple-emoji-ttf at install time, after showing a notice. Without it the Windows emoji
+  font (Segoe UI Emoji) is used.
+
+TeleSimple's own source code is licensed under the MIT License (see LICENSE).

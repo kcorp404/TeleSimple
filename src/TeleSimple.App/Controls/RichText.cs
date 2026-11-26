@@ -14,7 +14,7 @@ namespace TeleSimple.Controls;
 /// <summary>
 /// Renders TDLib FormattedText into TextBlock inlines: bold/italic/underline/strike, code and pre
 /// blocks, links (with a confirmation for hidden text links), mentions, hashtags, spoilers
-/// (click to reveal) and colour emoji (Segoe UI Emoji via Emoji.Wpf).
+/// (click to reveal) and colour emoji (the Windows emoji font, see <see cref="EmojiRenderer"/>).
 /// </summary>
 public static class RichText
 {
@@ -25,7 +25,16 @@ public static class RichText
 
     /// <summary>Plain text with colour emoji (chat list previews, names).</summary>
     public static readonly DependencyProperty PlainProperty = DependencyProperty.RegisterAttached(
-        "Plain", typeof(string), typeof(RichText), new PropertyMetadata(null, (d, e) => RebuildPlain(d as TextBlock, e.NewValue as string)));
+        "Plain", typeof(string), typeof(RichText), new PropertyMetadata(null, (d, e) =>
+        {
+            if (d is Span span)
+            {
+                // For part of a line, such as the "You: " prefix in chat-list previews.
+                span.Inlines.Clear();
+                if (e.NewValue is string { Length: > 0 } text) AddTextWithEmoji(span.Inlines, text, null);
+            }
+            else RebuildPlain(d as TextBlock, e.NewValue as string);
+        }));
     public static string? GetPlain(DependencyObject o) => (string?)o.GetValue(PlainProperty);
     public static void SetPlain(DependencyObject o, string? v) => o.SetValue(PlainProperty, v);
 
@@ -35,27 +44,16 @@ public static class RichText
     public static int GetTrailingSpace(DependencyObject o) => (int)o.GetValue(TrailingSpaceProperty);
     public static void SetTrailingSpace(DependencyObject o, int v) => o.SetValue(TrailingSpaceProperty, v);
 
-    private static Regex? _emoji;
-    private static readonly Regex NeverMatches = new("(?!)");
-
-    /// <summary>Emoji.Wpf builds its matcher in EmojiData.Load(); never cache a fallback before that.</summary>
-    private static Regex EmojiRegex
+    /// <summary>Loads the emoji table off the UI thread so the first chat doesn't pay for it.</summary>
+    public static void Warm() => _ = Task.Run(() =>
     {
-        get
+        try
         {
-            if (_emoji != null) return _emoji;
-            if (Emoji.Wpf.EmojiData.MatchOne == null)
-            {
-                try { Emoji.Wpf.EmojiData.Load(); }
-                catch (Exception ex) { Core.Diagnostics.Log.Warn("emoji", "Emoji data failed to load", ex); return NeverMatches; }
-            }
-            return _emoji = Emoji.Wpf.EmojiData.MatchOne ?? NeverMatches;
+            Core.EmojiCatalog.Warm();
+            EmojiRenderer.HasGlyph("\U0001F600");
         }
-    }
-
-    private static int _fallbacks;
-
-    public static void Warm() => _ = EmojiRegex;
+        catch (Exception ex) { Core.Diagnostics.Log.Warn("emoji", "Emoji data failed to load", ex); }
+    });
 
     private static void RebuildPlain(TextBlock? tb, string? text)
     {
@@ -181,33 +179,17 @@ public static class RichText
 
     private static void AddTextWithEmoji(InlineCollection inlines, string text, TextBlock? host)
     {
-        var regex = EmojiRegex;
-        var last = 0;
-        foreach (Match m in regex.Matches(text))
+        foreach (var (start, length, isEmoji) in Core.EmojiCatalog.Split(text))
         {
-            if (m.Index > last) inlines.Add(new Run(text[last..m.Index]));
-            try
+            var piece = text.Substring(start, length);
+            if (!isEmoji || !EmojiRenderer.CanShow(piece))
             {
-                if (Emoji.Wpf.EmojiData.Typeface?.CanRender(m.Value) == false)
-                {
-                    if (_fallbacks++ < 5) Core.Diagnostics.Log.Info("emoji", $"fallback for U+{string.Join(" U+", m.Value.EnumerateRunes().Select(r => r.Value.ToString("X")))}");
-                    inlines.Add(new Run(m.Value));
-                }
-                else
-                {
-                    // Emoji.Wpf tints colour glyphs with the inherited foreground on the GPU path, which turns
-                    // emoji into white silhouettes in dark theme. A black foreground leaves the colours intact.
-                    // Font size is inherited (not frozen) so emoji scale with the surrounding text.
-                    inlines.Add(new Emoji.Wpf.EmojiInline { Text = m.Value, Foreground = Brushes.Black, BaselineAlignment = BaselineAlignment.Center });
-                }
+                inlines.Add(new Run(piece));
+                continue;
             }
-            catch (Exception)
-            {
-                inlines.Add(new Run(m.Value));
-            }
-            last = m.Index + m.Length;
+            // The glyph inherits the font size, so emoji scale with the text around them.
+            inlines.Add(new InlineUIContainer(new EmojiGlyph { Emoji = piece, Deferred = true }) { BaselineAlignment = BaselineAlignment.Center });
         }
-        if (last < text.Length) inlines.Add(new Run(text[last..]));
     }
 
     private static string SafeSub(string s, int offset, int length)

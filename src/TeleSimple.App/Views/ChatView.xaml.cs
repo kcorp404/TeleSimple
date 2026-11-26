@@ -88,7 +88,8 @@ public partial class ChatView : UserControl
         var caret = Composer.CaretIndex;
         Composer.SelectedText = text;
         Composer.CaretIndex = caret + text.Length;
-        Composer.Focus();
+        // Keep the picker's search box focused while it's open, so several emoji can be added.
+        if (!EmojiPopup.IsOpen) Composer.Focus();
     }
 
     // ---------------------------------------------------------------- scrolling (list is flipped: offset 0 = newest)
@@ -539,7 +540,11 @@ public partial class ChatView : UserControl
         menu.IsOpen = true;
     }
 
-    private void Emoji_Click(object sender, RoutedEventArgs e) => EmojiPopup.IsOpen = !EmojiPopup.IsOpen;
+    private void Emoji_Click(object sender, RoutedEventArgs e)
+    {
+        EmojiPopup.IsOpen = !EmojiPopup.IsOpen;
+        if (!EmojiPopup.IsOpen) Composer.Focus();
+    }
 
     private void Send_RightClick(object sender, MouseButtonEventArgs e)
     {

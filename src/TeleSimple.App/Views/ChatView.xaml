@@ -26,9 +26,9 @@
                     <Border BorderThickness="3,0,0,0" BorderBrush="{DynamicResource Accent}" Padding="10,4,10,6" Margin="0,8,0,18" CornerRadius="3" Cursor="Hand" HorizontalAlignment="Left"
                             Background="{DynamicResource Bg.Hover}" Tag="link-preview" Visibility="{Binding LinkUrl, Converter={StaticResource Vis}}">
                         <StackPanel MaxWidth="400" HorizontalAlignment="Left">
-                            <TextBlock Text="{Binding LinkSite}" Foreground="{DynamicResource Accent}" FontWeight="SemiBold" FontSize="{DynamicResource Font.Small}" />
-                            <TextBlock Text="{Binding LinkTitle}" FontWeight="SemiBold" TextWrapping="Wrap" Foreground="{DynamicResource Text.Primary}" Visibility="{Binding LinkTitle, Converter={StaticResource Vis}}" />
-                            <TextBlock Text="{Binding LinkDescription}" TextWrapping="Wrap" Foreground="{DynamicResource Text.Secondary}" FontSize="{DynamicResource Font.Small}" MaxHeight="60"
+                            <TextBlock ui:RichText.Plain="{Binding LinkSite}" Foreground="{DynamicResource Accent}" FontWeight="SemiBold" FontSize="{DynamicResource Font.Small}" />
+                            <TextBlock ui:RichText.Plain="{Binding LinkTitle}" FontWeight="SemiBold" TextWrapping="Wrap" Foreground="{DynamicResource Text.Primary}" Visibility="{Binding LinkTitle, Converter={StaticResource Vis}}" />
+                            <TextBlock ui:RichText.Plain="{Binding LinkDescription}" TextWrapping="Wrap" Foreground="{DynamicResource Text.Secondary}" FontSize="{DynamicResource Font.Small}" MaxHeight="60"
                                        Visibility="{Binding LinkDescription, Converter={StaticResource Vis}}" />
                         </StackPanel>
                     </Border>
@@ -78,7 +78,7 @@
                         <TextBlock Text="&#xE707;" FontFamily="{StaticResource IconFont}" FontSize="18" Foreground="{DynamicResource Accent}" HorizontalAlignment="Center" VerticalAlignment="Center" />
                     </Border>
                     <StackPanel Margin="12,0,0,0" VerticalAlignment="Center">
-                        <TextBlock Text="{Binding LocationText}" FontWeight="SemiBold" Foreground="{DynamicResource Text.Primary}" TextWrapping="Wrap" MaxWidth="300" />
+                        <TextBlock ui:RichText.Plain="{Binding LocationText}" FontWeight="SemiBold" Foreground="{DynamicResource Text.Primary}" TextWrapping="Wrap" MaxWidth="300" />
                         <Button Style="{StaticResource Btn.Link}" Content="Open in OpenStreetMap" Padding="0" HorizontalAlignment="Left" Tag="map" Click="OpenMap_Click" />
                     </StackPanel>
                 </StackPanel>
@@ -90,7 +90,7 @@
                         <TextBlock Text="&#xE77B;" FontFamily="{StaticResource IconFont}" FontSize="18" Foreground="{DynamicResource Accent}" HorizontalAlignment="Center" VerticalAlignment="Center" />
                     </Border>
                     <StackPanel Margin="12,0,0,0" VerticalAlignment="Center">
-                        <TextBlock Text="{Binding ContactName}" FontWeight="SemiBold" Foreground="{DynamicResource Text.Primary}" />
+                        <TextBlock ui:RichText.Plain="{Binding ContactName}" FontWeight="SemiBold" Foreground="{DynamicResource Text.Primary}" />
                         <TextBlock Text="{Binding ContactPhone}" Style="{StaticResource Text.Caption}" />
                         <Button Style="{StaticResource Btn.Link}" Content="Send message" Padding="0" HorizontalAlignment="Left" Click="OpenContact_Click"
                                 Visibility="{Binding ContactUserId, Converter={StaticResource Vis}}" />
@@ -100,7 +100,7 @@
 
             <DataTemplate x:Key="Body.Poll" DataType="{x:Type vm:MessageViewModel}">
                 <StackPanel MinWidth="280" MaxWidth="400" Margin="0,0,0,14">
-                    <TextBlock Text="{Binding PollQuestion}" FontWeight="SemiBold" TextWrapping="Wrap" Foreground="{DynamicResource Text.Primary}" FontSize="{DynamicResource Font.Message}" />
+                    <TextBlock ui:RichText.Plain="{Binding PollQuestion}" FontWeight="SemiBold" TextWrapping="Wrap" Foreground="{DynamicResource Text.Primary}" FontSize="{DynamicResource Font.Message}" />
                     <TextBlock Text="{Binding PollMeta}" Style="{StaticResource Text.Caption}" Margin="0,2,0,8" />
                     <ItemsControl ItemsSource="{Binding PollOptions}">
                         <ItemsControl.ItemTemplate>
@@ -115,7 +115,7 @@
                                         <TextBlock x:Name="Pct" Text="{Binding Percent, StringFormat={}{0}%}" FontWeight="SemiBold" Foreground="{DynamicResource Text.Primary}" FontSize="{DynamicResource Font.Small}" Visibility="{Binding ShowResults, Converter={StaticResource Vis}}" />
                                         <Ellipse x:Name="Radio" Width="16" Height="16" Stroke="{DynamicResource Border.Strong}" StrokeThickness="1.5" HorizontalAlignment="Left" Visibility="{Binding ShowResults, Converter={StaticResource NotVis}}" />
                                         <StackPanel Grid.Column="1">
-                                            <TextBlock x:Name="OptText" Text="{Binding Text}" TextWrapping="Wrap" Foreground="{DynamicResource Text.Primary}" />
+                                            <TextBlock x:Name="OptText" ui:RichText.Plain="{Binding Text}" TextWrapping="Wrap" Foreground="{DynamicResource Text.Primary}" />
                                             <Grid Height="4" Margin="0,5,0,0" Visibility="{Binding ShowResults, Converter={StaticResource Vis}}" HorizontalAlignment="Stretch" x:Name="BarHost">
                                                 <Border CornerRadius="2" Background="{DynamicResource Border.Subtle}" />
                                                 <Border CornerRadius="2" Background="{DynamicResource Accent}" HorizontalAlignment="Left">
@@ -238,7 +238,7 @@
                                     <TextBlock x:Name="Sender" ui:RichText.Plain="{Binding SenderName}" ui:Palette.ForegroundIndex="{Binding SenderColor}" FontWeight="SemiBold"
                                                FontSize="{DynamicResource Font.Small}" Margin="0,0,0,2" Visibility="{Binding ShowSender, Converter={StaticResource Vis}}" Cursor="Hand" MouseLeftButtonUp="Avatar_Click" />
                                     <TextBlock Foreground="{DynamicResource Accent}" FontSize="{DynamicResource Font.Small}" Margin="0,0,0,3" Visibility="{Binding ForwardedFrom, Converter={StaticResource Vis}}">
-                                        <Run Text="Forwarded from " /><Run Text="{Binding ForwardedFrom, Mode=OneWay}" FontWeight="SemiBold" />
+                                        <Run Text="Forwarded from " /><Span ui:RichText.Plain="{Binding ForwardedFrom, Mode=OneWay}" FontWeight="SemiBold" />
                                     </TextBlock>
                                     <Border BorderThickness="3,0,0,0" Padding="8,2,8,3" Margin="0,2,0,5" CornerRadius="3" Cursor="Hand" Background="{DynamicResource Bg.Hover}"
                                             ui:Palette.BackgroundIndex="-1" BorderBrush="{DynamicResource Accent}" MouseLeftButtonUp="Reply_Click"
@@ -401,7 +401,7 @@
                         <TextBlock Text="&#xE73E;" Style="{StaticResource Icon}" FontSize="11" Foreground="{DynamicResource Accent}" Margin="5,1,0,0" Visibility="{Binding IsVerified, Converter={StaticResource Vis}}" />
                         <TextBlock Text="&#xE74F;" Style="{StaticResource Icon}" FontSize="12" Foreground="{DynamicResource Text.Tertiary}" Margin="6,1,0,0" Visibility="{Binding IsMuted, Converter={StaticResource Vis}}" />
                     </StackPanel>
-                    <TextBlock x:Name="Subtitle" Text="{Binding Subtitle}" Style="{StaticResource Text.Caption}" FontSize="12.5" TextTrimming="CharacterEllipsis" />
+                    <TextBlock x:Name="Subtitle" ui:RichText.Plain="{Binding Subtitle}" Style="{StaticResource Text.Caption}" FontSize="12.5" TextTrimming="CharacterEllipsis" />
                 </StackPanel>
                 <StackPanel Grid.Column="3" Orientation="Horizontal">
                     <Button Style="{StaticResource Btn.Outline}" Padding="10,4" Margin="0,0,6,0" Command="{Binding PickTopicCommand}" AutomationProperties.Name="Topics"
@@ -575,8 +575,8 @@
                                             <Button Style="{StaticResource Btn.Base}" HorizontalContentAlignment="Stretch" Padding="10,6"
                                                     Command="{Binding DataContext.SendInlineResultCommand, RelativeSource={RelativeSource AncestorType=ListBox}}" CommandParameter="{Binding}">
                                                 <StackPanel>
-                                                    <TextBlock FontWeight="SemiBold" TextTrimming="CharacterEllipsis"><Run Text="{Binding Title, Mode=OneWay}" /><Run Text="  " /><Run Text="{Binding Kind, Mode=OneWay}" Foreground="{DynamicResource Text.Tertiary}" FontWeight="Normal" FontSize="11" /></TextBlock>
-                                                    <TextBlock Text="{Binding Description}" Style="{StaticResource Text.Caption}" TextTrimming="CharacterEllipsis"
+                                                    <TextBlock FontWeight="SemiBold" TextTrimming="CharacterEllipsis"><Span ui:RichText.Plain="{Binding Title, Mode=OneWay}" /><Run Text="  " /><Run Text="{Binding Kind, Mode=OneWay}" Foreground="{DynamicResource Text.Tertiary}" FontWeight="Normal" FontSize="11" /></TextBlock>
+                                                    <TextBlock ui:RichText.Plain="{Binding Description}" Style="{StaticResource Text.Caption}" TextTrimming="CharacterEllipsis"
                                                                Visibility="{Binding Description, Converter={StaticResource Vis}}" />
                                                 </StackPanel>
                                             </Button>
@@ -596,7 +596,7 @@
                             <TextBox x:Name="Composer" Grid.Column="1" Style="{StaticResource Input.Bare}" Text="{Binding Text, UpdateSourceTrigger=PropertyChanged}"
                                      AcceptsReturn="True" TextWrapping="Wrap" MaxHeight="220" VerticalScrollBarVisibility="Auto" FontSize="{DynamicResource Font.Message}"
                                      ui:Ext.Placeholder="Write a message…" SpellCheck.IsEnabled="{Binding SpellCheck, Mode=OneTime}" VerticalContentAlignment="Center"
-                                     PreviewKeyDown="Composer_PreviewKeyDown" AutomationProperties.Name="Message" />
+                                     PreviewKeyDown="Composer_PreviewKeyDown" AutomationProperties.Name="Message" ui:EmojiTextOverlay.Enabled="True" />
                             <Button x:Name="EmojiButton" Grid.Column="2" Style="{StaticResource Btn.Icon}" Content="&#xE76E;" VerticalAlignment="Bottom" Margin="0,0,0,3" Click="Emoji_Click" ToolTip="Emoji, stickers and GIFs" AutomationProperties.Name="Emoji" />
                             <Button x:Name="SendButton" Grid.Column="3" Style="{StaticResource Btn.Icon}" Content="&#xE724;" VerticalAlignment="Bottom" Margin="4,0,0,3" Foreground="{DynamicResource Accent}"
                                     Command="{Binding SendCommand}" ToolTip="Send (right-click for more options)" MouseRightButtonUp="Send_RightClick" AutomationProperties.Name="Send"

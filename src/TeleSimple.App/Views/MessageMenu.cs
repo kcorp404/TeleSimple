@@ -36,8 +36,11 @@ public static class MessageMenu
             try
             {
                 var available = await session.GetAvailableReactionsAsync(m.ChatId, m.Id);
-                var emojis = (available.TopReactions ?? []).Concat(available.RecentReactions ?? []).Concat(available.PopularReactions ?? [])
-                    .Where(r => !r.NeedsPremium).Select(r => r.Type).OfType<TdApi.ReactionType.ReactionTypeEmoji>().Select(r => r.Emoji).Distinct().Take(7).ToList();
+                var serverList = (available.TopReactions ?? []).Concat(available.RecentReactions ?? []).Concat(available.PopularReactions ?? [])
+                    .Where(r => !r.NeedsPremium).Select(r => r.Type).OfType<TdApi.ReactionType.ReactionTypeEmoji>().Select(r => r.Emoji).Distinct().ToList();
+                // WhatsApp accepts any emoji; Telegram only the ones this chat allows.
+                IReadOnlyList<string>? allowed = session.IsWhatsApp ? null : serverList;
+                var emojis = session.IsWhatsApp || serverList.Count > 0 ? QuickReactions.For(session, allowed) : [];
                 if (emojis.Count > 0)
                 {
                     var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(2, 0, 2, 4) };
@@ -47,13 +50,23 @@ public static class MessageMenu
                         System.Windows.Automation.AutomationProperties.SetName(b, "React " + emoji);
                         b.SetResourceReference(FrameworkElement.StyleProperty, "Btn.Base");
                         Ext.SetCornerRadius(b, new CornerRadius(17));
-                        var tb = new TextBlock { FontSize = 19, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
-                        RichText.SetPlain(tb, emoji);
-                        b.Content = tb;
+                        b.Content = new EmojiGlyph { Emoji = emoji, Size = 23, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
                         var e = emoji;
                         b.Click += async (_, _) => { menu.IsOpen = false; await chat.React(m, e); };
                         row.Children.Add(b);
                     }
+                    var more = new Button { Width = 34, Height = 34, Padding = new Thickness(0), Margin = new Thickness(2, 0, 0, 0), ToolTip = "More reactions (right-click to customize)" };
+                    System.Windows.Automation.AutomationProperties.SetName(more, "More reactions");
+                    more.SetResourceReference(FrameworkElement.StyleProperty, "Btn.Base");
+                    more.SetResourceReference(Control.BackgroundProperty, "Bg.Input");
+                    Ext.SetCornerRadius(more, new CornerRadius(17));
+                    var plus = new TextBlock { Text = Glyph.Add, FontSize = 13, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+                    plus.SetResourceReference(TextBlock.FontFamilyProperty, "IconFont");
+                    plus.SetResourceReference(TextBlock.ForegroundProperty, "Text.Secondary");
+                    more.Content = plus;
+                    more.Click += (_, _) => { menu.IsOpen = false; ReactionPicker.Show(chat, m, allowed); };
+                    more.MouseRightButtonUp += (_, ev) => { ev.Handled = true; menu.IsOpen = false; ReactionPicker.Show(chat, m, allowed, customize: true); };
+                    row.Children.Add(more);
                     menu.Items.Add(new ContentControl { Content = row, Focusable = false });
                     menu.Items.Add(new Separator());
                 }

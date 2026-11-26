@@ -1,0 +1,68 @@
+<UserControl x:Class="TeleSimple.Views.EmojiPicker"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ui="clr-namespace:TeleSimple.Controls"
+             xmlns:v="clr-namespace:TeleSimple.Views">
+    <UserControl.Resources>
+        <!-- Every row is the same height so jumping to a category lands exactly on it. -->
+        <DataTemplate DataType="{x:Type v:EmojiHeaderRow}">
+            <TextBlock Text="{Binding Title}" Style="{StaticResource Text.Section}" Height="40" Padding="6,20,0,0" TextTrimming="CharacterEllipsis" />
+        </DataTemplate>
+        <DataTemplate DataType="{x:Type v:EmojiGridRow}">
+            <v:EmojiRowView Height="40" />
+        </DataTemplate>
+    </UserControl.Resources>
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <Grid Margin="10,0,10,6">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <TextBox x:Name="SearchBox" Style="{StaticResource Input}" Padding="10,6" ui:Ext.Placeholder="Search emoji"
+                     AutomationProperties.Name="Search emoji" TextChanged="SearchBox_TextChanged" PreviewKeyDown="SearchBox_PreviewKeyDown" />
+            <StackPanel x:Name="Tones" Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="8,0,0,0" />
+        </Grid>
+
+        <StackPanel x:Name="Bar" Grid.Row="1" Orientation="Horizontal" HorizontalAlignment="Center" Margin="6,0,6,2" />
+
+        <ItemsControl x:Name="List" Grid.Row="2" Margin="8,0,2,0" Focusable="False"
+                      VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
+                      VirtualizingPanel.ScrollUnit="Pixel" VirtualizingPanel.CacheLength="2,4" VirtualizingPanel.CacheLengthUnit="Item"
+                      ScrollViewer.CanContentScroll="True">
+            <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate><VirtualizingStackPanel /></ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.Template>
+                <ControlTemplate TargetType="ItemsControl">
+                    <ScrollViewer x:Name="Scroller" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                                  CanContentScroll="True" Focusable="False">
+                        <ItemsPresenter />
+                    </ScrollViewer>
+                </ControlTemplate>
+            </ItemsControl.Template>
+        </ItemsControl>
+
+        <TextBlock x:Name="Status" Grid.Row="2" Style="{StaticResource Text.Muted}" HorizontalAlignment="Center" VerticalAlignment="Center"
+                   TextWrapping="Wrap" TextAlignment="Center" Margin="24" Visibility="Collapsed" />
+
+        <TextBlock x:Name="Footer" Grid.Row="3" Style="{StaticResource Text.Caption}" Margin="14,4,14,8" Height="16" TextTrimming="CharacterEllipsis" />
+
+        <!-- Skin tones for one emoji: an overlay, because a nested popup would close the picker. -->
+        <Grid x:Name="VariantLayer" Grid.Row="1" Grid.RowSpan="3" Background="#01000000" Visibility="Collapsed" MouseDown="VariantLayer_MouseDown">
+            <Border x:Name="VariantCard" Background="{DynamicResource Bg.Elevated}" BorderBrush="{DynamicResource Border.Strong}" BorderThickness="1"
+                    CornerRadius="10" Padding="6" HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="330" MouseDown="VariantCard_MouseDown">
+                <Border.Effect><DropShadowEffect BlurRadius="16" ShadowDepth="3" Direction="270" Opacity="0.22" /></Border.Effect>
+                <ScrollViewer MaxHeight="250" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+                    <WrapPanel x:Name="VariantPanel" />
+                </ScrollViewer>
+            </Border>
+        </Grid>
+    </Grid>
+</UserControl>

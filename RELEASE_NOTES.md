@@ -1,3 +1,26 @@
+# TeleSimple 0.9.0-beta.6 — Apple emoji for everyone
+
+- Setup now shows a disclaimer and downloads Apple Color Emoji (about 256 MB) from its GitHub release every time it
+  runs. The app downloads it again by itself if it's ever missing. If a download fails, the Windows emoji font is used.
+
+# TeleSimple 0.9.0-beta.5 — Apple emoji and flags
+
+- Uses a colour emoji font placed in `%LOCALAPPDATA%\TeleSimple\fonts` when there is one, with real country flags.
+  It loads privately, without being installed in Windows; without it TeleSimple uses the Windows emoji font.
+- Fixed emoji showing as empty boxes in chat-list previews. Search results, link previews, polls, file names, toasts,
+  menus and "typing" names now draw colour emoji too.
+- Long previews are no longer cut through the middle of an emoji.
+
+# TeleSimple 0.9.0-beta.4 — full emoji
+
+- **Every emoji Windows has**, drawn by the Windows emoji font: 3,944 through Emoji 17, including all skin tones,
+  in messages, chat names, reactions and the message box.
+- **New emoji picker**: all categories in one scrolling list, search by name, recents that persist, a default
+  skin tone, and right-click for an emoji's other skin tones.
+- **Reactions**: a **+** on the reaction row opens every emoji; **Customize** edits your quick reactions, saved
+  separately for Telegram and WhatsApp. Telegram only accepts the reactions each chat allows, so its picker shows those.
+- Windows' font has no country flags: they appear as small code tiles here, and as real flags for people on other devices.
+
 # TeleSimple 0.9.0-beta.3 — WhatsApp daily-use update
 
 WhatsApp accounts behave more like a full replacement client:

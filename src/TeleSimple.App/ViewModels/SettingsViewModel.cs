@@ -158,6 +158,7 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
     public string AboutText => IsWhatsApp
         ? "This account connects as a linked device through whatsapp-rust, an open-source implementation of the WhatsApp Web multi-device protocol (MIT licence). WhatsApp is a trademark of WhatsApp LLC; TeleSimple is not affiliated with WhatsApp or Meta."
         : "TeleSimple is an independent, unofficial Telegram client for Windows. It uses TDLib (Telegram Database Library, Boost Software License 1.0) and Telegram's official API. Telegram is a trademark of Telegram FZ-LLC; TeleSimple is not affiliated with or endorsed by Telegram.";
+    public string EmojiDisclaimer => EmojiFontDownloader.Disclaimer;
     public string EncryptionText => IsWhatsApp
         ? "WhatsApp messages are end-to-end encrypted (Signal protocol). Your phone is the primary device; the history shown here is kept only on this PC, in this account's data folder."
         : "Cloud chats use Telegram's client-server encryption (MTProto) and are stored on Telegram's servers. Only Secret Chats are end-to-end encrypted.";

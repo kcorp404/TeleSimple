@@ -564,25 +564,12 @@ public sealed partial class MessageViewModel : TimelineItem
 
     private static TdApi.FormattedText? NonEmpty(TdApi.FormattedText? t) => string.IsNullOrEmpty(t?.Text) ? null : t;
 
-    private static string Truncate(string s, int n) => s.Length <= n ? s : s[..n] + "…";
+    private static string Truncate(string s, int n) => s.Length <= n ? s : TextTools.TruncateSafe(s, n) + "…";
 
     /// <summary>Counts emoji when the text consists only of emoji (for large "jumbo" rendering).</summary>
     private static int? EmojiOnly(string text)
     {
         text = text.Trim();
-        if (text.Length == 0 || text.Length > 40) return null;
-        Controls.RichText.Warm();
-        var data = Emoji.Wpf.EmojiData.MatchOne;
-        if (data == null) return null;
-        var count = 0;
-        var rest = text;
-        while (rest.Length > 0)
-        {
-            var match = data.Match(rest);
-            if (!match.Success || match.Index != 0) return null;
-            count++;
-            rest = rest[match.Length..].TrimStart();
-        }
-        return count;
+        return text.Length is 0 or > 64 ? null : EmojiCatalog.CountIfOnlyEmoji(text);
     }
 }

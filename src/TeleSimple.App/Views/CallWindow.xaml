@@ -46,14 +46,14 @@
             <StackPanel Grid.Row="1" VerticalAlignment="Center" HorizontalAlignment="Center"
                         Visibility="{Binding HasRemoteVideo, Converter={StaticResource NotVis}}">
                 <ui:Avatar Model="{Binding Avatar}" Size="112" HorizontalAlignment="Center" />
-                <TextBlock Text="{Binding Title}" FontSize="22" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,18,0,4" TextTrimming="CharacterEllipsis" />
+                <TextBlock ui:RichText.Plain="{Binding Title}" FontSize="22" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,18,0,4" TextTrimming="CharacterEllipsis" />
                 <TextBlock Text="{Binding Status}" FontSize="14" Foreground="#A3A5AA" HorizontalAlignment="Center" />
                 <TextBlock Text="Microphone off on their side" FontSize="12" Foreground="#A3A5AA" HorizontalAlignment="Center" Margin="0,6,0,0"
                            Visibility="{Binding RemoteMuted, Converter={StaticResource Vis}}" />
             </StackPanel>
             <Border Grid.Row="1" VerticalAlignment="Top" HorizontalAlignment="Center" Margin="0,10,0,0" Padding="10,4" CornerRadius="8" Background="#99000000"
                     Visibility="{Binding HasRemoteVideo, Converter={StaticResource Vis}}">
-                <TextBlock><Run Text="{Binding Title, Mode=OneWay}" FontWeight="SemiBold" /><Run Text="  " /><Run Text="{Binding Status, Mode=OneWay}" Foreground="#C8C9CC" /></TextBlock>
+                <TextBlock><Span ui:RichText.Plain="{Binding Title, Mode=OneWay}" FontWeight="SemiBold" /><Run Text="  " /><Run Text="{Binding Status, Mode=OneWay}" Foreground="#C8C9CC" /></TextBlock>
             </Border>
 
             <!-- local preview -->

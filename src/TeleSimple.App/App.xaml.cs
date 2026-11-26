@@ -64,8 +64,9 @@ public partial class App : Application
         var startHidden = e.Args.Contains("--autostart") && settings.Current.StartMinimized;
         if (!startHidden) window.Show();
         _ = host.StartAsync();
-        // Emoji.Wpf parses its emoji tables on first use; do it when idle rather than on first chat render.
+        // The emoji table and renderer load in the background rather than on first chat render.
         Dispatcher.BeginInvoke(Controls.RichText.Warm, DispatcherPriority.ApplicationIdle);
+        _ = EmojiFontService.EnsureAsync();
     }
 
     private void OnUnhandled(object sender, DispatcherUnhandledExceptionEventArgs e)

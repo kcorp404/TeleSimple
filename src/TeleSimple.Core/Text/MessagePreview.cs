@@ -181,6 +181,6 @@ public static class MessagePreview
     {
         if (string.IsNullOrEmpty(s)) return s;
         var flat = s.Replace("\r", " ").Replace('\n', ' ');
-        return flat.Length > 160 ? flat[..160] : flat;
+        return TextTools.TruncateSafe(flat, 160);
     }
 }

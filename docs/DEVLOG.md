@@ -84,7 +84,7 @@ Fixed during the pass:
 - Saved Messages used a list glyph; now a drawn bookmark in the rail and avatar.
 
 ### Sending test (with the user's alt account, at the user's request)
-Sent to "Karan Paitka" (the user's second account): formatted text (bold/italic/strike/code/spoiler,
+Sent to the user's second account: formatted text (bold/italic/strike/code/spoiler,
 colour emoji, link + link preview), an edit via ↑, a pasted PNG with an italic caption, a reply via
 Ctrl+↑, and a ❤ reaction via Shift+F10 → React. All confirmed by TDLib (delivery ticks, edited marker,
 reply header, reaction state survives restart).
@@ -115,3 +115,29 @@ partial history chunks resetting chat state to defaults; housekeeping messages r
 concurrent sends reordering; `Update` leaving the store's indexes inconsistent after a reload; network changes
 leaving the title bar on "Connecting…"; presence never re-announced after a reconnect (so typing indicators
 stopped); "played on my other device" receipts counted as the contact reading; media replies dropping the quote.
+
+
+## 2026-11-22 — Full emoji (beta 4)
+
+The installed Segoe UI Emoji (1.70) is COLRv1 and reaches Emoji 17; Emoji.Wpf's parser and its Emoji 15.0 table
+couldn't show all of it. Replaced it with a DirectWrite/Direct2D renderer (no new dependency), a generated catalogue
+(`build/tools/make_emoji_catalog.py`, Emoji 15.0 data plus 15.1/16/17 additions) and a tokenizer. Coverage is checked
+against the font at runtime: all 3,944 entries are showable here, 262 of them as flag tiles because Windows has no
+flag glyphs. The reaction flow was exercised in the real chat view against an offline stand-in bridge
+(`TELESIMPLE_WA_BRIDGE` + `TELESIMPLE_EMOJI_PROBE`), never against a live account.
+
+
+## 2026-11-22 — Local colour emoji font and preview fix (beta 5)
+
+The supplied font is a 256 MB CBDT font (12 strikes, 20-96 ppem) whose name table still says "Segoe UI Emoji", so
+installing it would collide with the system font. `ColorBitmapFont` memory-maps it and reads cmap, GSUB ligatures and
+PNG strikes directly. All 3,944 catalogue entries resolve and draw (0.2 ms each versus about 5 ms through Direct2D).
+
+The "box" in chat-list previews came from plain `Run`s bypassing the emoji renderer; `RichText.Plain` now also works on
+`Span`s. Previews were additionally truncated by UTF-16 unit, which could leave half a surrogate pair.
+
+
+## 2026-11-22 — Emoji font download (beta 6)
+
+Setup shows a disclaimer page and downloads the font from its GitHub release on every run, verifying a pinned SHA-256.
+The app restores it in the background if it's missing or the wrong size.

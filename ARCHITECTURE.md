@@ -16,7 +16,15 @@ application-service layer on top of it.
 
 Trade-offs accepted:
 
-* WPF does not render colour emoji natively → `Emoji.Wpf` renders Segoe UI Emoji COLR glyphs.
+* WPF does not render colour emoji natively, and the current Segoe UI Emoji is COLRv1 → `EmojiRenderer`
+  draws emoji through DirectWrite/Direct2D into cached bitmaps, so TeleSimple shows whatever the installed
+  Windows font contains. `EmojiCatalog` holds the full Unicode list (through Emoji 17) and tokenizes text;
+  entries the installed font can't merge into one glyph are hidden. Windows has no country-flag glyphs, so
+  flags are drawn as code tiles (the real flag is what's sent). If a CBDT colour font exists at
+  `%LOCALAPPDATA%\TeleSimple\fonts\AppleColorEmoji-Windows.ttf`, `ColorBitmapFont` memory-maps it and it takes
+  priority, flags included. It's never installed in Windows. Setup downloads it from its GitHub release on every
+  install (SHA-256 pinned, with a disclaimer page), and the app restores it if it's missing. The composer stays a plain `TextBox` with
+  an adorner painting colour emoji over it.
 * No built-in Lottie/WebM support → animated stickers display their static thumbnail
   (documented limitation).
 * Self-contained publish is ~150 MB uncompressed (≈55 MB installer). Framework-dependent builds

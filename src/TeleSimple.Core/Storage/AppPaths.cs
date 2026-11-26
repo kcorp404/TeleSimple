@@ -14,6 +14,10 @@ public sealed class AppPaths
     public string AccountsFile => Path.Combine(Root, "accounts.json");
     public string ApiCredentialsFile => Path.Combine(Root, "api.bin");
     public string TempDirectory => Path.Combine(Root, "temp");
+    /// <summary>Optional colour emoji font for this PC; TeleSimple uses the Windows font without it.</summary>
+    public string EmojiFontFile =>
+        Environment.GetEnvironmentVariable("TELESIMPLE_EMOJI_FONT") is { Length: > 0 } custom
+            ? custom : Path.Combine(Root, "fonts", "AppleColorEmoji-Windows.ttf");
 
     public AppPaths(string? root = null)
     {

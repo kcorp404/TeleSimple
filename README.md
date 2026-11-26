@@ -5,7 +5,7 @@ Telegram underneath. TeleSimple is not made or endorsed by Telegram.
 
 - Native WPF / .NET 10 application — no Electron, no WebView, no Telegram Web.
 - Telegram protocol handled by **TDLib 1.8.69** (Telegram's official client library).
-- Encrypted local database (key protected by Windows DPAPI), no telemetry, no third-party servers.
+- Encrypted local database (key protected by Windows DPAPI), no telemetry. GitHub is contacted only to download the emoji font.
 - Light / dark / system themes, six accent colours, compact density, adjustable message size.
 - **Telegram voice and video calls** — TDLib handles call signalling and key exchange; media runs on
   [NTgCalls](https://github.com/pytgcalls/ntgcalls) (WebRTC/tgcalls), loaded as `ntgcalls.dll`.
@@ -31,6 +31,19 @@ Portable mode: place an empty `portable.txt` next to `TeleSimple.exe`; data is t
 
 *Settings → Apps → TeleSimple → Uninstall*. The uninstaller asks whether to also delete your local
 data (`%LOCALAPPDATA%\TeleSimple`: session, cache, settings, logs). Your Telegram account is never affected.
+
+## Continuous integration
+
+- **macOS arm64** (`.github/workflows/macos-arm64.yml`, on every push to `main` and on pull requests): builds the
+  WhatsApp bridge as a native Apple-silicon binary and builds and tests `TeleSimple.Core` against the real TDLib
+  for macOS arm64. The artifact `telesimple-macos-arm64` contains the bridge and the core library.
+  The desktop app is WPF, which only exists on Windows, so there is no macOS app build.
+- **Windows** (`.github/workflows/windows.yml`, run manually): tests, bridge, and a self-contained `win-x64` zip.
+
+## Licence
+
+TeleSimple's source is MIT-licensed ([LICENSE](LICENSE)). Third-party components keep their own licences
+([LICENSE-NOTICE.txt](LICENSE-NOTICE.txt)).
 
 ## Build from source
 

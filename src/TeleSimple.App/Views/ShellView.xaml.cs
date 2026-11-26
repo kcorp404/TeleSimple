@@ -193,16 +193,26 @@ public partial class ShellView : UserControl
         menu.Items.Add(leave);
     }
 
+    /// <summary>Plain string unless it holds emoji, which a menu's text can't draw in colour.</summary>
+    private static object MenuHeader(string header)
+    {
+        if (!Core.EmojiCatalog.Split(header).Any(p => p.IsEmoji)) return header;
+        var text = new TextBlock();
+        RichText.SetPlain(text, header);
+        System.Windows.Automation.AutomationProperties.SetName(text, header);
+        return text;
+    }
+
     public static MenuItem Item(string header, string? glyph, Func<Task> action, string? gesture = null)
     {
-        var mi = new MenuItem { Header = header, Tag = glyph ?? "", InputGestureText = gesture ?? "" };
+        var mi = new MenuItem { Header = MenuHeader(header), Tag = glyph ?? "", InputGestureText = gesture ?? "" };
         mi.Click += async (_, _) => await action();
         return mi;
     }
 
     public static MenuItem Item(string header, string? glyph, Action action, string? gesture = null)
     {
-        var mi = new MenuItem { Header = header, Tag = glyph ?? "", InputGestureText = gesture ?? "" };
+        var mi = new MenuItem { Header = MenuHeader(header), Tag = glyph ?? "", InputGestureText = gesture ?? "" };
         mi.Click += (_, _) => action();
         return mi;
     }

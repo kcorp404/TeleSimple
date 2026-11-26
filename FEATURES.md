@@ -47,6 +47,11 @@ Legend:
 | Virtualised, bottom-anchored history, date separators | ✅ real account |
 | Paging both directions, unread separator | 🟡 |
 | Text with entities (bold, links, mentions), colour emoji in light/dark | ✅ real account |
+| Every emoji in the Windows font (3,944 through Emoji 17, all skin tones) in messages, names and the composer | ✅ rendering and tokenizer tested |
+| Apple Color Emoji with real country flags, downloaded by Setup on every install and restored by the app if missing; falls back to the Windows font | ✅ all 3,944 drawn in the self-test |
+| Emoji in chat-list previews, search results, link previews, polls, file names, toasts and menus | ✅ previews tested |
+| Emoji picker: categories, search, recents, default skin tone, per-emoji skin tones | ✅ tested offline |
+| Reactions: + button for any emoji, customizable quick row per network (Telegram limited to what each chat allows) | 🟡 tested on a simulated WhatsApp bridge; not on live accounts |
 | Other entities (code/pre/spoiler/hashtags) | 🟡 |
 | Markdown composer via TDLib `parseMarkdown` (bold/italic/strike/code/spoiler/links sent and rendered) | ✅ real account |
 | Send (with markdown formatting), reply (Ctrl+↑/↓ picks the target), edit (↑ edits last) | ✅ real account |

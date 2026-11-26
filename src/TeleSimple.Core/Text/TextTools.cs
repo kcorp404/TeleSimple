@@ -41,6 +41,20 @@ public static class TextTools
         return result;
     }
 
+    /// <summary>Shortens text to at most <paramref name="max"/> UTF-16 units without cutting a character or emoji in half.</summary>
+    public static string TruncateSafe(string text, int max)
+    {
+        if (text.Length <= max) return text;
+        var end = 0;
+        while (end < text.Length)
+        {
+            var next = end + System.Globalization.StringInfo.GetNextTextElementLength(text.AsSpan(end));
+            if (next > max) break;
+            end = next;
+        }
+        return text[..end];
+    }
+
     /// <summary>Decodes Telegram's 5-bit packed voice waveform into <paramref name="bars"/> values in 0.1..1.</summary>
     public static double[] DecodeWaveform(byte[]? data, int bars)
     {

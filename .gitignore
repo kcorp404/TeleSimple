@@ -1,12 +1,42 @@
+# .NET build output
 bin/
 obj/
 artifacts/
-*.user
-.vs/
 TestResults/
-# Microsoft VC++ runtime is copied in by build/prepare.ps1 at build time
-build/vcruntime/*.dll
+*.user
+*.suo
+*.rsuser
+*.userprefs
+.vs/
+*.pdb
+
+# Editors and OS files
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db
+desktop.ini
 
 # Rust build output for the WhatsApp bridge
 native/wa-bridge/target/
+**/*.rs.bk
+
+# Downloaded at build time (pinned + hash-checked by their fetch scripts)
+build/vcruntime/*.dll
 native/ntgcalls/bin/
+
+# Never commit user data, sessions or keys (portable mode keeps them beside the exe)
+UserData/
+portable.txt
+*.db
+*.db-wal
+*.db-shm
+*.key
+dbkey.bin
+api.bin
+*.log
+
+# Fonts are downloaded by Setup, not shipped (Apple Color Emoji is Apple's)
+*.ttf
+*.ttc

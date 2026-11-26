@@ -19,7 +19,7 @@
                     <TextBlock Text="{Binding Extension}" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource Accent}" HorizontalAlignment="Center" VerticalAlignment="Center" />
                 </Border>
                 <StackPanel Grid.Column="1" Margin="10,0,0,0" VerticalAlignment="Center">
-                    <TextBlock Text="{Binding Name}" Foreground="{DynamicResource Text.Primary}" TextTrimming="CharacterEllipsis" />
+                    <TextBlock ui:RichText.Plain="{Binding Name}" Foreground="{DynamicResource Text.Primary}" TextTrimming="CharacterEllipsis" />
                     <TextBlock Text="{Binding File.StatusText}" Style="{StaticResource Text.Caption}" />
                 </StackPanel>
             </Grid>
@@ -179,8 +179,8 @@
                                 <Button Style="{StaticResource Btn.Base}" Width="286" HorizontalContentAlignment="Stretch" Padding="8,6" Visibility="{Binding Title, Converter={StaticResource Vis}}"
                                         Command="{Binding DataContext.OpenSharedCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}">
                                     <StackPanel>
-                                        <TextBlock Text="{Binding Title}" Foreground="{DynamicResource Text.Link}" TextTrimming="CharacterEllipsis" />
-                                        <TextBlock Text="{Binding Subtitle}" Style="{StaticResource Text.Caption}" TextTrimming="CharacterEllipsis" />
+                                        <TextBlock ui:RichText.Plain="{Binding Title}" Foreground="{DynamicResource Text.Link}" TextTrimming="CharacterEllipsis" />
+                                        <TextBlock ui:RichText.Plain="{Binding Subtitle}" Style="{StaticResource Text.Caption}" TextTrimming="CharacterEllipsis" />
                                     </StackPanel>
                                 </Button>
                             </Grid>

@@ -14,11 +14,17 @@
   <ItemGroup>
     <PackageReference Include="TDLib" Version="1.8.69" />
     <PackageReference Include="tdlib.native.win-x64" Version="1.8.69" />
+    <!-- Lets the cross-platform core (and its tests) run on Apple-silicon Macs, e.g. in CI. -->
+    <PackageReference Include="tdlib.native.osx-arm64" Version="1.8.69" Condition="$([MSBuild]::IsOSPlatform('OSX'))" />
     <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="10.0.0" />
   </ItemGroup>
 
   <ItemGroup>
     <InternalsVisibleTo Include="TeleSimple.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="Text\emoji-catalog.txt" LogicalName="emoji-catalog.txt" />
   </ItemGroup>
 
 </Project>

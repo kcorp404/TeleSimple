@@ -52,6 +52,15 @@ public sealed class AppSettings
 
     public int ActiveAccountSlot { get; set; }
 
+    // Emoji
+    /// <summary>Most recently used emoji, newest first.</summary>
+    public List<string> RecentEmoji { get; set; } = new();
+    /// <summary>Default skin tone in the picker: 0 = none, 1 (light) … 5 (dark).</summary>
+    public int EmojiSkinTone { get; set; }
+    /// <summary>Custom quick reactions; empty uses each network's defaults.</summary>
+    public List<string> QuickReactionsTelegram { get; set; } = new();
+    public List<string> QuickReactionsWhatsApp { get; set; } = new();
+
     /// <summary>WhatsApp: one notification per chat, then quiet for 10 minutes until it's read.</summary>
     public bool WhatsAppQuietRepeats { get; set; }
 

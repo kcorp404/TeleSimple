@@ -854,7 +854,8 @@ public sealed partial class ChatViewModel : ObservableObject, IDisposable
 
     public Task React(MessageViewModel vm, string emoji)
     {
-        var chosen = vm.Reactions.FirstOrDefault(r => r.Emoji == emoji && r.IsChosen);
+        var key = EmojiCatalog.Normalize(emoji);
+        var chosen = vm.Reactions.FirstOrDefault(r => r.IsChosen && EmojiCatalog.Normalize(r.Emoji) == key);
         return chosen != null
             ? MainViewModel.Try(() => _session.RemoveReactionAsync(ChatId, vm.Id, chosen.Type))
             : MainViewModel.Try(() => _session.AddReactionAsync(ChatId, vm.Id, emoji));

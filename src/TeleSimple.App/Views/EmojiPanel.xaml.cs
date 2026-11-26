@@ -12,7 +12,6 @@ namespace TeleSimple.Views;
 /// <summary>Combined emoji / sticker / GIF picker (Telegram Desktop combines them in one panel).</summary>
 public partial class EmojiPanel : UserControl
 {
-    private static readonly List<string> Recent = new();
     private ChatViewModel? _chat;
     private IReadOnlyList<TdApi.StickerSetInfo>? _sets;
     private int _renderToken;
@@ -20,6 +19,7 @@ public partial class EmojiPanel : UserControl
     public EmojiPanel()
     {
         InitializeComponent();
+        Picker.Picked += emoji => _chat?.Composer.InsertEmojiCommand.Execute(emoji);
         IsVisibleChanged += (_, e) => { if (e.NewValue is true) Render(); };
     }
 
@@ -39,7 +39,15 @@ public partial class EmojiPanel : UserControl
 
     private void Render()
     {
-        if (TabEmoji.IsChecked == true) RenderEmojiCategories();
+        var emojiTab = TabEmoji.IsChecked == true;
+        Picker.Visibility = emojiTab ? Visibility.Visible : Visibility.Collapsed;
+        Categories.Visibility = Scroller.Visibility = emojiTab ? Visibility.Collapsed : Visibility.Visible;
+        if (emojiTab)
+        {
+            ++_renderToken;
+            Status.Visibility = Visibility.Collapsed;
+            Picker.Reopen();
+        }
         else if (TabStickers.IsChecked == true) _ = RenderStickersAsync();
         else _ = RenderGifsAsync();
     }
@@ -57,55 +65,6 @@ public partial class EmojiPanel : UserControl
         }
         b.Click += (_, _) => onClick();
         return b;
-    }
-
-    // ---------------------------------------------------------------- emoji
-
-    private void RenderEmojiCategories()
-    {
-        Categories.Children.Clear();
-        Status.Visibility = Visibility.Collapsed;
-        var groups = Emoji.Wpf.EmojiData.AllGroups;
-        if (Recent.Count > 0) Categories.Children.Add(CategoryButton("🕘", () => ShowEmoji(Recent)));
-        foreach (var g in groups)
-        {
-            var group = g;
-            Categories.Children.Add(CategoryButton(group.Icon, () => ShowEmoji(group.EmojiList.Where(e => e.Renderable).Select(e => e.Text).ToList())));
-        }
-        ShowEmoji(Recent.Count > 0 ? Recent : groups.FirstOrDefault()?.EmojiList.Where(e => e.Renderable).Select(e => e.Text).ToList() ?? []);
-    }
-
-    private async void ShowEmoji(IReadOnlyList<string> emoji)
-    {
-        var token = ++_renderToken;
-        Grid.Children.Clear();
-        Scroller.ScrollToTop();
-        // Build in small batches so the popup opens instantly.
-        for (var i = 0; i < emoji.Count; i++)
-        {
-            var text = emoji[i];
-            var b = new Button { Width = 40, Height = 40, Padding = new Thickness(0), ToolTip = null };
-            b.SetResourceReference(StyleProperty, "Btn.Base");
-            Ext.SetCornerRadius(b, new CornerRadius(8));
-            var tb = new TextBlock { FontSize = 22, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
-            RichText.SetPlain(tb, text);
-            b.Content = tb;
-            b.Click += (_, _) => Pick(text);
-            Grid.Children.Add(b);
-            if (i % 60 == 59)
-            {
-                await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.Background);
-                if (token != _renderToken) return;
-            }
-        }
-    }
-
-    private void Pick(string emoji)
-    {
-        Recent.Remove(emoji);
-        Recent.Insert(0, emoji);
-        if (Recent.Count > 32) Recent.RemoveAt(Recent.Count - 1);
-        _chat?.Composer.InsertEmojiCommand.Execute(emoji);
     }
 
     // ---------------------------------------------------------------- stickers

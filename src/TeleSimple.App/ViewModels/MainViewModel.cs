@@ -167,7 +167,7 @@ public sealed partial class MainViewModel : ObservableObject
     {
         var text = (u.Content as TdApi.MessageContent.MessageText)?.Text?.Text;
         if (string.IsNullOrWhiteSpace(text)) return;
-        Notify(text.Length > 300 ? text[..300] + "…" : text, isError: u.Type?.StartsWith("AUTH_KEY_DROP", StringComparison.Ordinal) == true);
+        Notify(text.Length > 300 ? Core.TextTools.TruncateSafe(text, 300) + "…" : text, isError: u.Type?.StartsWith("AUTH_KEY_DROP", StringComparison.Ordinal) == true);
     }
 
     private string? _banner;

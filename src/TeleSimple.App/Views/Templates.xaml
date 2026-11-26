@@ -58,7 +58,7 @@
             <ui:Avatar Model="{Binding Avatar}" Size="36" />
             <StackPanel Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center">
                 <TextBlock ui:RichText.Plain="{Binding Title}" Style="{StaticResource Text.Title}" FontSize="13.5" />
-                <TextBlock Text="{Binding Subtitle}" Style="{StaticResource Text.Caption}" TextTrimming="CharacterEllipsis" />
+                <TextBlock ui:RichText.Plain="{Binding Subtitle}" Style="{StaticResource Text.Caption}" TextTrimming="CharacterEllipsis" />
             </StackPanel>
             <TextBlock x:Name="Tick" Grid.Column="2" Text="&#xE73E;" Style="{StaticResource Icon}" Foreground="{DynamicResource Accent}" Visibility="Collapsed" />
         </Grid>

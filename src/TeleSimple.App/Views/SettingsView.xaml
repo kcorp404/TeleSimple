@@ -389,8 +389,8 @@
                                     <DataTemplate DataType="{x:Type vm:DownloadRow}">
                                         <Grid Margin="0,6">
                                             <StackPanel Margin="0,0,180,0">
-                                                <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
-                                                <TextBlock Style="{StaticResource Text.Caption}"><Run Text="{Binding Chat, Mode=OneWay}" /><Run Text=" · " /><Run Text="{Binding File.StatusText, Mode=OneWay}" /></TextBlock>
+                                                <TextBlock ui:RichText.Plain="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                                                <TextBlock Style="{StaticResource Text.Caption}"><Span ui:RichText.Plain="{Binding Chat, Mode=OneWay}" /><Run Text=" · " /><Run Text="{Binding File.StatusText, Mode=OneWay}" /></TextBlock>
                                             </StackPanel>
                                             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
                                                 <Button Style="{StaticResource Btn.Icon}" Content="&#xE8E5;" ToolTip="Open" Command="{Binding File.OpenOrDownloadCommand}" />
@@ -549,6 +549,7 @@
                             <TextBlock Text="{Binding Version}" FontWeight="SemiBold" />
                             <TextBlock Style="{StaticResource Hint}" Text="{Binding AboutText}" />
                             <TextBlock Style="{StaticResource Hint}" Text="{Binding EncryptionText}" />
+                            <TextBlock Style="{StaticResource Hint}" Text="{Binding EmojiDisclaimer}" />
                         </StackPanel>
                     </Border>
                 </StackPanel>
