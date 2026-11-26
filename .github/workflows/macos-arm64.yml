@@ -1,5 +1,6 @@
 # Builds everything in TeleSimple that runs on macOS (Apple silicon):
 #   - the WhatsApp bridge (native/wa-bridge, Rust + whatsapp-rust) as a native arm64 binary
+#   - the PDF preview helper (native/pdf-preview, Carmine's renderer) as a native arm64 binary
 #   - TeleSimple.Core (sessions, WhatsApp engine, storage) on .NET 10, with its full test suite
 #     run against the real TDLib (tdlib.native.osx-arm64)
 # The desktop app itself (src/TeleSimple.App) is WPF, which is Windows-only, so it isn't built here.
@@ -42,7 +43,9 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: native/wa-bridge
+          workspaces: |
+            native/wa-bridge
+            native/pdf-preview
 
       - name: Build WhatsApp bridge (release, aarch64-apple-darwin)
         working-directory: native/wa-bridge
@@ -54,6 +57,12 @@ jobs:
           file "$BIN"
           file "$BIN" | grep -q "arm64"
           ls -lh "$BIN"
+
+      - name: Build PDF preview helper (Carmine renderer, aarch64-apple-darwin)
+        working-directory: native/pdf-preview
+        run: |
+          cargo build --release --locked --target aarch64-apple-darwin
+          file target/aarch64-apple-darwin/release/telesimple-pdf | grep -q arm64
 
       # ---- Cross-platform core -----------------------------------------------------------
       - uses: actions/setup-dotnet@v4
@@ -70,6 +79,7 @@ jobs:
         run: |
           mkdir -p dist/telesimple-macos-arm64
           cp native/wa-bridge/target/aarch64-apple-darwin/release/telesimple-wa dist/telesimple-macos-arm64/
+          cp native/pdf-preview/target/aarch64-apple-darwin/release/telesimple-pdf dist/telesimple-macos-arm64/
           dotnet publish src/TeleSimple.Core/TeleSimple.Core.csproj -c Release -o dist/telesimple-macos-arm64/core
           cp LICENSE LICENSE-NOTICE.txt dist/telesimple-macos-arm64/
           tar -C dist -czf dist/telesimple-macos-arm64.tar.gz telesimple-macos-arm64

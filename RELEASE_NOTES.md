@@ -1,3 +1,12 @@
+# TeleSimple 0.9.0-beta.7 — PDF previews and inline voice messages
+
+- **PDF previews** (Telegram and WhatsApp): a PDF shows its first page in the chat, and opening it shows every page in
+  TeleSimple's own viewer (zoom, page counter, Save as, Open in your PDF app). Pages are drawn by the renderer from
+  Carmine, K-CORP's PDF editor.
+- **Voice messages play inside TeleSimple**: Ogg/Opus voice notes (and AMR, WebM audio) are decoded by a small bundled
+  ffmpeg instead of showing "Ogg not supported" and opening another player. Audio files play inline too.
+- The cross-platform core now runs on macOS (Apple silicon) for CI.
+
 # TeleSimple 0.9.0-beta.6 — Apple emoji for everyone
 
 - Setup now shows a disclaimer and downloads Apple Color Emoji (about 256 MB) from its GitHub release every time it

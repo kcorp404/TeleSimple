@@ -36,7 +36,7 @@ data (`%LOCALAPPDATA%\TeleSimple`: session, cache, settings, logs). Your Telegra
 
 - **macOS arm64** (`.github/workflows/macos-arm64.yml`, on every push to `main` and on pull requests): builds the
   WhatsApp bridge as a native Apple-silicon binary and builds and tests `TeleSimple.Core` against the real TDLib
-  for macOS arm64. The artifact `telesimple-macos-arm64` contains the bridge and the core library.
+  for macOS arm64. The artifact `telesimple-macos-arm64` contains the bridge, the PDF helper and the core library.
   The desktop app is WPF, which only exists on Windows, so there is no macOS app build.
 - **Windows** (`.github/workflows/windows.yml`, run manually): tests, bridge, and a self-contained `win-x64` zip.
 
@@ -54,6 +54,10 @@ and a stable Rust toolchain for the WhatsApp bridge (`rustup`; MSVC target).
 ```bash
 cargo build --release --manifest-path native/wa-bridge/Cargo.toml
 ```
+
+Two more helpers are bundled when present: `native/pdf-preview` (PDF previews with Carmine's renderer:
+`cargo build --release` there) and `native/ffmpeg` (audio-only LGPL ffmpeg for inline voice playback: run
+`build-ffmpeg.sh` in an MSYS2 UCRT64 shell). `build/publish.ps1` builds all of them.
 
 The app build copies `native/wa-bridge/target/release/telesimple-wa.exe` next to `TeleSimple.exe`
 when it exists; without it TeleSimple still runs, and the WhatsApp option is disabled.

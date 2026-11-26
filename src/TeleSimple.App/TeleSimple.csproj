@@ -18,7 +18,7 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <Version>0.9.0</Version>
     <FileVersion>0.9.0.0</FileVersion>
-    <InformationalVersion>0.9.0-beta.6</InformationalVersion>
+    <InformationalVersion>0.9.0-beta.7</InformationalVersion>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <Product>TeleSimple</Product>
     <Company>TeleSimple (unofficial Telegram client)</Company>
@@ -83,6 +83,29 @@
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
       <Link>telesimple-wa.exe</Link>
+    </None>
+  </ItemGroup>
+
+  <!-- PDF previews: Carmine's renderer (native/pdf-preview). Built by build/publish.ps1 or a cargo release build. -->
+  <ItemGroup>
+    <None Include="..\..\native\pdf-preview\target\release\telesimple-pdf.exe" Condition="Exists('..\..\native\pdf-preview\target\release\telesimple-pdf.exe')">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+      <Link>telesimple-pdf.exe</Link>
+    </None>
+  </ItemGroup>
+
+  <!-- Inline audio: small audio-only LGPL ffmpeg (native/ffmpeg/build-ffmpeg.sh, MSYS2 UCRT64). -->
+  <ItemGroup>
+    <None Include="..\..\native\ffmpeg\bin\ffmpeg.exe" Condition="Exists('..\..\native\ffmpeg\bin\ffmpeg.exe')">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+      <Link>ffmpeg.exe</Link>
+    </None>
+    <None Include="..\..\native\ffmpeg\bin\FFMPEG-COPYING.LGPLv2.1.txt" Condition="Exists('..\..\native\ffmpeg\bin\FFMPEG-COPYING.LGPLv2.1.txt')">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+      <Link>licenses\FFMPEG-COPYING.LGPLv2.1.txt</Link>
     </None>
   </ItemGroup>
 

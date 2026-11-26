@@ -23,7 +23,19 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: native/wa-bridge
+          workspaces: |
+            native/wa-bridge
+            native/pdf-preview
+
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: false
+          install: make curl tar xz mingw-w64-ucrt-x86_64-gcc
+
+      - name: Build audio-only ffmpeg
+        shell: msys2 {0}
+        run: bash native/ffmpeg/build-ffmpeg.sh
 
       - uses: actions/setup-dotnet@v4
         with:
@@ -31,6 +43,10 @@ jobs:
 
       - name: Build WhatsApp bridge
         working-directory: native/wa-bridge
+        run: cargo build --release --locked
+
+      - name: Build PDF preview helper
+        working-directory: native/pdf-preview
         run: cargo build --release --locked
 
       - name: Test

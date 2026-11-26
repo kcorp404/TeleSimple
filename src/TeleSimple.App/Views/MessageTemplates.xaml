@@ -98,6 +98,17 @@
 
     <!-- Document / audio row -->
     <DataTemplate x:Key="DocumentRow" DataType="{x:Type vm:DocumentModel}">
+        <StackPanel Background="Transparent" Cursor="Hand" Tag="document">
+        <!-- PDF: first page drawn by Carmine's renderer; click opens the PDF viewer -->
+        <Border CornerRadius="8" Margin="0,2,0,6" HorizontalAlignment="Left" ClipToBounds="True" BorderThickness="1" BorderBrush="{DynamicResource Border.Subtle}"
+                Visibility="{Binding PdfThumb, Converter={StaticResource Vis}}" ToolTip="Open PDF">
+            <Grid Width="280" Height="{Binding PdfPreviewHeight}">
+                <Image Source="{Binding PdfThumb}" Stretch="UniformToFill" VerticalAlignment="Top" RenderOptions.BitmapScalingMode="HighQuality" />
+                <Border Background="#99000000" CornerRadius="5" Padding="7,2" Margin="8" HorizontalAlignment="Right" VerticalAlignment="Bottom">
+                    <TextBlock Text="{Binding PdfPages}" FontSize="11" Foreground="White" />
+                </Border>
+            </Grid>
+        </Border>
         <Grid MinWidth="240" Margin="0,2" Background="Transparent" Cursor="Hand" Tag="document">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto" />
@@ -115,6 +126,7 @@
                 <TextBlock x:Name="Status" Text="{Binding File.StatusText}" Style="{StaticResource Text.Caption}" />
             </StackPanel>
         </Grid>
+        </StackPanel>
         <DataTemplate.Triggers>
             <DataTrigger Binding="{Binding IsAudio}" Value="True">
                 <Setter TargetName="Tile" Property="CornerRadius" Value="22" />
@@ -123,6 +135,14 @@
                 <Setter TargetName="Glyph" Property="Text" Value="&#xE768;" />
                 <Setter TargetName="Status" Property="Text" Value="{Binding Subtitle}" />
             </DataTrigger>
+            <MultiDataTrigger>
+                <MultiDataTrigger.Conditions>
+                    <Condition Binding="{Binding IsAudio}" Value="True" />
+                    <Condition Binding="{Binding IsPlaying}" Value="True" />
+                </MultiDataTrigger.Conditions>
+                <Setter TargetName="Glyph" Property="Text" Value="&#xE769;" />
+                <Setter TargetName="Status" Property="Text" Value="{Binding DurationText}" />
+            </MultiDataTrigger>
             <DataTrigger Binding="{Binding File.IsBusy}" Value="True">
                 <Setter TargetName="Ext" Property="Visibility" Value="Collapsed" />
                 <Setter TargetName="Glyph" Property="Visibility" Value="Collapsed" />

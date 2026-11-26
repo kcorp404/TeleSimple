@@ -44,6 +44,33 @@ if (Get-Command cargo -ErrorAction SilentlyContinue) {
 # 1c. Call media engine (NTgCalls, pinned and hash-verified).
 & (Join-Path $root "native\ntgcalls\fetch.ps1")
 
+# 1c. PDF preview helper (Rust, Carmine's renderer vendored in native/pdf-preview/carmine).
+$pdfDir = Join-Path $root "native\pdf-preview"
+$pdfExe = Join-Path $pdfDir "target\release\telesimple-pdf.exe"
+if (Get-Command cargo -ErrorAction SilentlyContinue) {
+    Push-Location $pdfDir
+    try {
+        cargo build --release --locked
+        if ($LASTEXITCODE -ne 0) { throw "PDF helper build failed" }
+    } finally { Pop-Location }
+} elseif (-not (Test-Path $pdfExe)) {
+    Write-Warning "cargo not found and no prebuilt PDF helper: PDFs will open in the default app instead of TeleSimple."
+}
+
+# 1d. Audio-only ffmpeg for inline voice/audio playback (MSYS2 UCRT64 toolchain).
+$ffmpegExe = Join-Path $root "native\ffmpeg\bin\ffmpeg.exe"
+$msysBash = "C:\msys64\usr\bin\bash.exe"
+if (-not (Test-Path $ffmpegExe)) {
+    if (Test-Path $msysBash) {
+        $script = (Join-Path $root "native\ffmpeg\build-ffmpeg.sh") -replace '\\', '/' -replace '^([A-Za-z]):', { "/$($_.Groups[1].Value.ToLower())" }
+        $env:MSYSTEM = "UCRT64"
+        & $msysBash -lc "bash '$script'"
+        if ($LASTEXITCODE -ne 0) { throw "ffmpeg build failed" }
+    } else {
+        Write-Warning "MSYS2 not found and no prebuilt ffmpeg: Ogg/Opus voice messages will open in the default player."
+    }
+}
+
 # 2. Tests
 if (-not $SkipTests) {
     dotnet test (Join-Path $root "tests\TeleSimple.Tests") -c Release --nologo
@@ -60,6 +87,8 @@ foreach ($f in "TeleSimple.exe", "tdjson.dll", "libcrypto-3-x64.dll", "libssl-3-
     if (-not (Test-Path (Join-Path $out $f))) { throw "Missing $f in publish output" }
 }
 if ((Test-Path $bridgeExe) -and -not (Test-Path (Join-Path $out "telesimple-wa.exe"))) { throw "Missing telesimple-wa.exe in publish output" }
+if ((Test-Path $pdfExe) -and -not (Test-Path (Join-Path $out "telesimple-pdf.exe"))) { throw "Missing telesimple-pdf.exe in publish output" }
+if ((Test-Path $ffmpegExe) -and -not (Test-Path (Join-Path $out "ffmpeg.exe"))) { throw "Missing ffmpeg.exe in publish output" }
 if (-not (Test-Path (Join-Path $out "ntgcalls.dll"))) { throw "Missing ntgcalls.dll in publish output" }
 $size = (Get-ChildItem $out -Recurse | Measure-Object Length -Sum).Sum / 1MB
 Write-Host ("Published to {0} ({1:N0} MB)" -f $out, $size)

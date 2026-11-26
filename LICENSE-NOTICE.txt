@@ -50,4 +50,15 @@ Third-party components
   https://github.com/samuelngs/apple-emoji-ttf at install time, after showing a notice. Without it the Windows emoji
   font (Segoe UI Emoji) is used.
 
+- Carmine PDF renderer (pdfcraft-render, -cos, -fonts, -crypt, -filters) — MIT OR Apache-2.0 — K-CORP;
+  vendored in native/pdf-preview/carmine with Carmine's patched copies of hayro, hayro-interpret,
+  hayro-syntax, hayro-jbig2 (Apache-2.0 OR MIT), lopdf (MIT) and vello_common (Apache-2.0 OR MIT).
+  telesimple-pdf.exe also statically links the crates listed by `cargo tree` in native/pdf-preview
+  (MIT / Apache-2.0 / BSD-style / Zlib licences), and embeds Inter and Dancing Script (SIL OFL 1.1,
+  native/pdf-preview/carmine/assets/fonts).
+- FFmpeg 8.1.1 (audio-only build) — LGPL-2.1-or-later — https://ffmpeg.org. ffmpeg.exe is built,
+  unmodified, from the official source tarball by native/ffmpeg/build-ffmpeg.sh (configuration and
+  SHA-256 in that folder); its licence ships as licenses\FFMPEG-COPYING.LGPLv2.1.txt. You may replace
+  ffmpeg.exe with your own build.
+
 TeleSimple's own source code is licensed under the MIT License (see LICENSE).

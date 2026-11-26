@@ -18,8 +18,13 @@ TestResults/
 Thumbs.db
 desktop.ini
 
-# Rust build output for the WhatsApp bridge
+# Rust build output for the WhatsApp bridge and the PDF preview helper
 native/wa-bridge/target/
+native/pdf-preview/target/
+
+# ffmpeg source download and build output (native/ffmpeg/build-ffmpeg.sh)
+native/ffmpeg/src/
+native/ffmpeg/bin/
 **/*.rs.bk
 
 # Downloaded at build time (pinned + hash-checked by their fetch scripts)
@@ -40,3 +45,5 @@ api.bin
 # Fonts are downloaded by Setup, not shipped (Apple Color Emoji is Apple's)
 *.ttf
 *.ttc
+# ...except the OFL fonts Carmine's renderer embeds
+!native/pdf-preview/carmine/assets/fonts/*.ttf

@@ -258,7 +258,7 @@ public partial class ChatView : UserControl
                 await OnMediaClick(m, media, hit);
                 break;
             case "document" when hit.DataContext is DocumentModel doc:
-                doc.File.OpenOrDownload();
+                OpenDocument(doc);
                 break;
             case "voice-play" when hit.DataContext is DocumentModel voice:
                 VoicePlayer.Toggle(voice);
@@ -267,6 +267,26 @@ public partial class ChatView : UserControl
                 await LinkRouter.OpenAsync(m.LinkUrl, false);
                 break;
         }
+    }
+
+    /// <summary>PDFs open in TeleSimple's viewer, audio plays inline, everything else opens with Windows.</summary>
+    private static void OpenDocument(DocumentModel doc)
+    {
+        if (doc.File.IsBusy) { doc.File.Cancel(); return; }
+        if (doc.IsAudio && VoicePlayer.CanPlay(doc.File.LocalPath)) { VoicePlayer.Toggle(doc); return; }
+        if (doc.IsPdf && PdfPreview.IsAvailable)
+        {
+            if (doc.File.IsDownloaded && doc.File.LocalPath != null) { PdfViewer.Open(doc.File.LocalPath, doc.Name, doc.File); return; }
+            void Ready(FileTransfer t)
+            {
+                t.Completed -= Ready;
+                AppHost.Current.Post(() => { if (t.LocalPath != null) PdfViewer.Open(t.LocalPath, doc.Name, t); });
+            }
+            doc.File.Completed += Ready;
+            doc.File.Download();
+            return;
+        }
+        doc.File.OpenOrDownload();
     }
 
     private async Task OnMediaClick(MessageViewModel m, MediaModel media, FrameworkElement tile)

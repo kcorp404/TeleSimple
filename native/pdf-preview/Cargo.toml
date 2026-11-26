@@ -1,0 +1,52 @@
+# TeleSimple's PDF preview helper, built on Carmine's renderer.
+# carmine/ is a vendored snapshot of K-CORP's Carmine PDF editor (see carmine/CARMINE_REVISION):
+# its page renderer (pdfcraft-render), the COS/fonts/crypt/filters crates it needs, and Carmine's
+# patched copies of hayro, lopdf and vello_common (safety and fidelity fixes, see carmine/vendor).
+[workspace]
+resolver = "3"
+members = ["telesimple-pdf", "carmine/crates/*"]
+
+[workspace.package]
+version = "3.1.1"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+rust-version = "1.95"
+repository = "https://github.com/kcorp404/TeleSimple"
+
+[workspace.dependencies]
+pdfcraft-cos = { path = "carmine/crates/cos" }
+pdfcraft-fonts = { path = "carmine/crates/fonts" }
+pdfcraft-crypt = { path = "carmine/crates/crypt" }
+pdfcraft-filters = { path = "carmine/crates/filters" }
+pdfcraft-render = { path = "carmine/crates/render" }
+hayro = "0.7.1"
+hayro-syntax = "0.7.2"
+lopdf = "0.45"
+flate2 = { version = "1.1", default-features = false, features = ["rust_backend"] }
+thiserror = "2"
+serde = { version = "1", features = ["derive", "rc"] }
+serde_json = "1"
+log = "0.4"
+kurbo = "0.13"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+dbg_macro = "warn"
+todo = "warn"
+
+# Carmine's patched third-party crates (each patch documented in carmine/vendor/README.md upstream).
+[patch.crates-io]
+hayro = { path = "carmine/vendor/hayro" }
+hayro-interpret = { path = "carmine/vendor/hayro-interpret" }
+hayro-syntax = { path = "carmine/vendor/hayro-syntax" }
+hayro-jbig2 = { path = "carmine/vendor/hayro-jbig2" }
+lopdf = { path = "carmine/vendor/lopdf" }
+vello_common = { path = "carmine/vendor/vello_common" }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 4
+strip = true

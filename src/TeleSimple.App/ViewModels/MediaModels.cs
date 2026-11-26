@@ -286,7 +286,12 @@ public sealed partial class DocumentModel : ObservableObject
     public int Duration { get; }
     public byte[]? Waveform { get; }
     public ImageSource? Thumbnail { get; private set; }
+    /// <summary>A PDF document: shows page 1 inline (Carmine renderer) and opens in the PDF viewer.</summary>
+    public bool IsPdf { get; }
 
+    [ObservableProperty] private ImageSource? _pdfThumb;
+    [ObservableProperty] private string? _pdfPages;
+    [ObservableProperty] private double _pdfPreviewHeight = 180;
     [ObservableProperty] private bool _isPlaying;
     [ObservableProperty] private double _playProgress;
     [ObservableProperty] private string _durationText = "";
@@ -319,9 +324,33 @@ public sealed partial class DocumentModel : ObservableObject
         }
         Extension = IsVoice ? "" : (Path.GetExtension(Name).TrimStart('.').ToUpperInvariant() is { Length: > 0 and <= 4 } e ? e : "FILE");
         DurationText = Formatting.Duration(Duration);
+        IsPdf = !IsVoice && !IsAudio && (PdfPreview.IsPdf(Name) || (content is TdApi.MessageContent.MessageDocument { Document.MimeType: "application/pdf" }));
+        if (IsPdf && PdfPreview.IsAvailable)
+        {
+            if (File.IsDownloaded) _ = LoadPdfPreviewAsync();
+            else File.Completed += done => AppHost.Current.Post(() => _ = LoadPdfPreviewAsync());
+        }
         var rules = AppHost.Current.Settings.Current.AutoDownload;
         if (IsVoice && rules.VoiceNotes) File.Download();
         else if (autoDownload && !IsVoice && File.Size <= rules.MaxFileSizeMb * 1024 * 1024 && !SafeFiles.IsDangerous(Name)) File.Download();
+    }
+
+    public const int PdfPreviewWidth = 280;
+
+    private async Task LoadPdfPreviewAsync()
+    {
+        var path = File.LocalPath;
+        if (path == null || PdfThumb != null) return;
+        var info = await PdfPreview.OpenAsync(path);
+        if (info == null || info.Pages.Count == 0) return;
+        var (w, h) = info.Pages[0];
+        var png = await PdfPreview.RenderAsync(path, 0, PdfPreviewWidth * 2, preview: true);
+        if (png == null) return;
+        var image = await ImageCache.LoadAsync(png, PdfPreviewWidth * 2);
+        if (image == null) return;
+        PdfPreviewHeight = Math.Min(PdfPreviewWidth * 1.6, PdfPreviewWidth * h / Math.Max(1, w));
+        PdfPages = info.Pages.Count == 1 ? "1 page" : $"{info.Pages.Count} pages";
+        PdfThumb = image;
     }
 
     /// <summary>Normalised waveform bars (0..1) decoded from Telegram's 5-bit packed format.</summary>

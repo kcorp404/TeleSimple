@@ -1,0 +1,19 @@
+[package]
+name = "telesimple-pdf"
+description = "TeleSimple PDF preview: renders PDF pages to PNG with Carmine's renderer (JSON lines over stdio)"
+version = "0.1.0"
+edition.workspace = true
+license = "MIT"
+publish = false
+
+[[bin]]
+name = "telesimple-pdf"
+path = "src/main.rs"
+
+[dependencies]
+pdfcraft-render = { workspace = true }
+serde_json = { workspace = true }
+png = "0.18"
+
+[lints]
+workspace = true
