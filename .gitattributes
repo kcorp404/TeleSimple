@@ -1,0 +1,4 @@
+# Shell scripts and hash files must keep LF endings, also in Windows checkouts (bash, sha256sum -c).
+*.sh       text eol=lf
+*.sha256   text eol=lf
+*.yml      text eol=lf
