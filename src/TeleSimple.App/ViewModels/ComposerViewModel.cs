@@ -148,7 +148,7 @@ public sealed partial class ComposerViewModel : ObservableObject, IDisposable
     private void UpdateInline(string text)
     {
         _inlineCts?.Cancel();
-        var m = _session.IsWhatsApp || Editing != null ? null : InlinePattern.Match(text);
+        var m = _session.IsLinkedDevice || Editing != null ? null : InlinePattern.Match(text);
         if (m is not { Success: true })
         {
             InlineResults.Clear();

@@ -176,7 +176,7 @@ public sealed partial class ChatViewModel : ObservableObject, IDisposable
         IsOnline = userId != 0 && Kind != ChatKind.SavedMessages && ChatInfo.IsOnline(cache.GetUser(userId));
         IsForum = chat.Type is TdApi.ChatType.ChatTypeSupergroup sgt && cache.GetSupergroup(sgt.SupergroupId)?.IsForum == true;
         // Telegram private calls (WhatsApp calls are answered on the phone).
-        CanCall = !_session.IsWhatsApp && Kind == ChatKind.Private && CallManager.IsAvailable
+        CanCall = !_session.IsLinkedDevice && Kind == ChatKind.Private && CallManager.IsAvailable
             && cache.GetUser(userId)?.Type is TdApi.UserType.UserTypeRegular
             && cache.GetUserFullInfo(userId)?.CanBeCalled != false;
         RefreshSubtitle();
@@ -836,7 +836,7 @@ public sealed partial class ChatViewModel : ObservableObject, IDisposable
         var other = Kind is ChatKind.Private or ChatKind.Secret ? Title : null;
         var title = ids.Length == 1 ? "Delete message?" : $"Delete {ids.Length} messages?";
         var revokeText = canRevoke && Kind != ChatKind.SavedMessages ? (other != null ? $"Also delete for {other}" : "Delete for everyone") : null;
-        var body = _session.IsWhatsApp
+        var body = _session.IsLinkedDevice
             ? (revokeText != null ? "Without “Delete for everyone” it's deleted only for you (on your phone too)." : "It's deleted for you, on your phone too.")
             : "This can't be undone.";
         var (ok, revoke) = Dialogs.ConfirmWithOption(title, body, "Delete", revokeText, defaultOption: true);

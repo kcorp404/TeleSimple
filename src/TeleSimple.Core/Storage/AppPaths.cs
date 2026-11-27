@@ -45,6 +45,10 @@ public sealed class AppPaths
     public string WhatsAppSessionFile(int slot) => Path.Combine(AccountDirectory(slot), "whatsapp.db");
     /// <summary>TeleSimple's own local message history for a WhatsApp slot (WhatsApp keeps no server history).</summary>
     public string WhatsAppDataDirectory(int slot) => Path.Combine(AccountDirectory(slot), "wa");
+    /// <summary>signal-cli's data directory (keys, contacts, attachments) for a Signal slot.</summary>
+    public string SignalDataDirectory(int slot) => Path.Combine(AccountDirectory(slot), "signal-data");
+    /// <summary>Downloaded Signal runtime (Java + signal-cli), shared by all Signal accounts.</summary>
+    public string SignalRuntimeDirectory => Path.Combine(Root, "signal-runtime");
 
     public static string DefaultDownloadsDirectory
     {

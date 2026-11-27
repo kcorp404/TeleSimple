@@ -23,17 +23,29 @@ public sealed partial class LoadingViewModel : ObservableObject
     [ObservableProperty] private string _message = "Starting TeleSimple…";
 }
 
-public sealed partial class FailureViewModel(string message, bool isWhatsApp = false) : ObservableObject
+public sealed partial class FailureViewModel(string message, bool isWhatsApp = false, string platformName = "WhatsApp", bool setupOnly = false) : ObservableObject
 {
     public string Message { get; } = message;
-    public bool ShowCredentials { get; } = !isWhatsApp;
+    public bool ShowCredentials { get; } = !isWhatsApp && !setupOnly;
+    /// <summary>Components couldn't be downloaded: offer to try again instead of a data reset.</summary>
+    public bool ShowRetry { get; } = setupOnly;
+    public bool ShowReset { get; } = !setupOnly;
+
+    [RelayCommand]
+    private Task Retry() => AppHost.Current.RetryStartAsync();
+
+    [RelayCommand]
+    private async Task ChooseOther()
+    {
+        if (await AppHost.Current.DiscardUnusedSlotAsync()) MainViewModel.Instance.ShowAddAccount();
+    }
 
     [RelayCommand]
     private async Task ResetLocalData()
     {
         var body = ShowCredentials
             ? "This deletes TeleSimple's local copy of this account (cached messages and media) on this PC. Your Telegram account and cloud chats are not affected; you will need to sign in again."
-            : "This unlinks TeleSimple on this PC and deletes its local WhatsApp history and media. Chats on your phone are not affected; you will need to link this PC again.";
+            : $"This unlinks TeleSimple on this PC and deletes its local {platformName} history and media. Chats on your phone are not affected; you will need to link this PC again.";
         if (!Dialogs.Confirm("Reset local data?", body, "Reset", danger: true)) return;
         await AppHost.Current.ResetLocalDataAsync();
     }
@@ -65,6 +77,7 @@ public sealed partial class MainViewModel : ObservableObject
 
     private const string TelegramChipTip = "TeleSimple is an unofficial client built on Telegram's open TDLib. It is not made or endorsed by Telegram.";
     private const string WhatsAppChipTip = "WhatsApp account, linked to your phone as a companion device.";
+    private const string SignalChipTip = "Signal account, linked to your phone as a companion device through signal-cli (unofficial).";
     public ObservableCollection<ToastItem> Toasts { get; } = [];
 
     private AuthViewModel? _auth;
@@ -77,6 +90,16 @@ public sealed partial class MainViewModel : ObservableObject
         var host = AppHost.Current;
         host.SessionChanged += OnSessionChanged;
         host.AuthChanged += OnAuthChanged;
+        host.StartupProgress += line =>
+        {
+            if (Content is LoadingViewModel l) l.Message = line;
+            else Content = new LoadingViewModel { Message = line };
+        };
+        host.StartFailed += message =>
+        {
+            UpdateChip(null);
+            Content = new FailureViewModel(message, isWhatsApp: true, setupOnly: true);
+        };
         AppLock.LockChanged += locked => host.Post(() => IsLocked = locked);
     }
 
@@ -134,9 +157,9 @@ public sealed partial class MainViewModel : ObservableObject
 
     private void UpdateChip(TdSession? session)
     {
-        var wa = session?.IsWhatsApp == true;
-        PlatformChip = wa ? "WhatsApp" : "Unofficial · Beta";
-        PlatformChipTip = wa ? WhatsAppChipTip : TelegramChipTip;
+        var wa = session?.IsLinkedDevice == true;
+        PlatformChip = wa ? session!.PlatformName : "Unofficial · Beta";
+        PlatformChipTip = !wa ? TelegramChipTip : session!.IsSignal ? SignalChipTip : WhatsAppChipTip;
     }
 
     private void OnSessionChanged(TdSession? session)
@@ -225,7 +248,8 @@ public sealed partial class MainViewModel : ObservableObject
                 Content = _shell;
                 break;
             case AuthStage.Failed:
-                Content = new FailureViewModel(snapshot.FailureMessage ?? (session?.IsWhatsApp == true ? "TeleSimple could not start WhatsApp." : "TeleSimple could not start the Telegram engine."), session?.IsWhatsApp == true);
+                Content = new FailureViewModel(snapshot.FailureMessage ?? (session?.IsLinkedDevice == true ? $"TeleSimple could not start {session.PlatformName}." : "TeleSimple could not start the Telegram engine."),
+                    session?.IsLinkedDevice == true, session?.PlatformName ?? "WhatsApp");
                 break;
             case AuthStage.LoggingOut:
             case AuthStage.Closing:

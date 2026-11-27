@@ -61,4 +61,13 @@ Third-party components
   SHA-256 in that folder); its licence ships as licenses\FFMPEG-COPYING.LGPLv2.1.txt. You may replace
   ffmpeg.exe with your own build.
 
+Downloaded at runtime (not included in TeleSimple's installer or repository), only when a Signal account is added:
+
+- signal-cli (latest release) — GPL-3.0-only — https://github.com/AsamK/signal-cli. Fetched from its
+  GitHub release and run as a separate, unmodified program that TeleSimple talks to over stdin/stdout
+  (JSON-RPC). It bundles libsignal-client (AGPL-3.0-only, Signal Messenger LLC) and other libraries listed
+  in its release. Stored in %LOCALAPPDATA%\TeleSimple\signal-runtime.
+- Eclipse Temurin JRE 25 — GPL-2.0 with the Classpath Exception — https://adoptium.net. Fetched from the
+  Adoptium API to run signal-cli.
+
 TeleSimple's own source code is licensed under the MIT License (see LICENSE).

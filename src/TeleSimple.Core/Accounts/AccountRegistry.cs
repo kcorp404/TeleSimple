@@ -5,7 +5,7 @@ using TeleSimple.Core.Storage;
 namespace TeleSimple.Core.Accounts;
 
 /// <summary>The messaging network an account slot belongs to.</summary>
-public enum Platform { Telegram, WhatsApp }
+public enum Platform { Telegram, WhatsApp, Signal }
 
 public sealed class AccountInfo
 {
@@ -108,7 +108,12 @@ public sealed class AccountRegistry
         if (Directory.Exists(_paths.AccountsDirectory))
             foreach (var d in Directory.EnumerateDirectories(_paths.AccountsDirectory))
                 if (int.TryParse(Path.GetFileName(d), out var slot))
-                    list.Add(new AccountInfo { Slot = slot, Platform = File.Exists(Path.Combine(d, "whatsapp.db")) ? Platform.WhatsApp : Platform.Telegram });
+                    list.Add(new AccountInfo
+                    {
+                        Slot = slot,
+                        Platform = Directory.Exists(Path.Combine(d, "signal-data")) ? Platform.Signal
+                            : File.Exists(Path.Combine(d, "whatsapp.db")) ? Platform.WhatsApp : Platform.Telegram,
+                    });
         return list;
     }
 

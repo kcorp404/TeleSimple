@@ -21,6 +21,8 @@
 
 - Place real Telegram calls (audio + video) and fix what that turns up.
 - Run the WhatsApp path against a real account (names, read sync, avatars, polls, groups).
+- Run the Signal path against a real account (linking, receipts, read sync, groups, attachments); Signal polls,
+  stickers as images, and pin/mute/archive sync once signal-cli exposes them.
 - Stories viewer, bot web apps (WebView2), group video chats, WebM video stickers, round video recording.
 - WhatsApp calls in TeleSimple (whatsapp-rust has a VoIP module; needs audio I/O and UI).
 

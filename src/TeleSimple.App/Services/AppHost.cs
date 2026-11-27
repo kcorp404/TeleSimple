@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Threading;
 using TeleSimple.Core.Accounts;
 using TeleSimple.Core.Diagnostics;
+using TeleSimple.Core.Signal;
 using TeleSimple.Core.Storage;
 using TeleSimple.Core.Telegram;
 using TeleSimple.Core.WhatsApp;
@@ -27,12 +28,18 @@ public sealed class AppHost
     public string Version { get; }
     public TdSession? Session { get; private set; }
     public bool UseTestDc { get; }
+    /// <summary>Java + signal-cli for Signal accounts, downloaded on first use.</summary>
+    public SignalRuntime Signal { get; }
 
     private bool _intentionalClose;
     private bool _sawLoggingOut;
 
     public event Action<TdSession?>? SessionChanged;
     public event Action<AuthSnapshot>? AuthChanged;
+    /// <summary>Status line while an account's components are being prepared (Signal's first-run download).</summary>
+    public event Action<string>? StartupProgress;
+    /// <summary>An account couldn't be prepared (no session was created); the UI offers to try again.</summary>
+    public event Action<string>? StartFailed;
 
     public AppHost(AppPaths paths, SettingsStore settings, Dispatcher dispatcher)
     {
@@ -43,6 +50,7 @@ public sealed class AppHost
         Theme = new ThemeManager(settings);
         Accounts = new AccountRegistry(paths);
         Credentials = new ApiCredentialStore(paths);
+        Signal = new SignalRuntime(paths);
         UseTestDc = Environment.GetEnvironmentVariable("TELESIMPLE_TEST_DC") == "1";
         Version = Assembly.GetEntryAssembly()?.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion?.Split('+')[0] ?? "0.9.0";
     }
@@ -131,7 +139,29 @@ public sealed class AppHost
     {
         var account = Accounts.Get(slot);
         TdSession session;
-        if (account.Platform == Platform.WhatsApp)
+        if (account.Platform == Platform.Signal)
+        {
+            Settings.Current.ActiveAccountSlot = slot;
+            Settings.Save("account");
+            AuthChanged?.Invoke(new AuthSnapshot(AuthStage.Initializing));
+            SignalInstall runtime;
+            try
+            {
+                runtime = await Signal.EnsureAsync(new Progress<string>(line => Post(() => StartupProgress?.Invoke(line))));
+            }
+            catch (Exception ex) when (ex is System.Net.Http.HttpRequestException or System.IO.IOException or System.IO.InvalidDataException
+                                           or System.Text.Json.JsonException or TaskCanceledException or InvalidOperationException or UnauthorizedAccessException
+                                           or KeyNotFoundException)
+            {
+                Log.Warn("host", "Signal setup failed", ex);
+                StartFailed?.Invoke($"TeleSimple couldn't download what Signal needs ({ex.Message}). Check your internet connection and try again.");
+                return;
+            }
+            WaSession.ImageProbe ??= ImageTools.Probe;
+            WaSession.ThumbnailFromBytes ??= ImageTools.ThumbnailFromBytes;
+            session = new WaSession(Paths, slot, Platform.Signal, new SignalBridge(runtime)) { QuietRepeatNotifications = Settings.Current.WhatsAppQuietRepeats };
+        }
+        else if (account.Platform == Platform.WhatsApp)
         {
             WaSession.ImageProbe ??= ImageTools.Probe;
             WaSession.ThumbnailFromBytes ??= ImageTools.ThumbnailFromBytes;
@@ -234,6 +264,9 @@ public sealed class AppHost
         if (s == null) return;
         await s.LogOutAsync(); // TDLib → loggingOut → closed → OnAuthChanged restarts sign-in
     }
+
+    /// <summary>Retries opening the active slot after <see cref="StartFailed"/>.</summary>
+    public Task RetryStartAsync() => StartSessionAsync(Settings.Current.ActiveAccountSlot);
 
     /// <summary>Deletes the local TDLib database of the active slot (used when it can't be decrypted).</summary>
     public async Task ResetLocalDataAsync()

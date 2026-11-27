@@ -82,28 +82,35 @@ public sealed partial class AuthViewModel : ObservableObject
     [ObservableProperty] private string _pairCode = "";
 
     public bool IsAdditionalAccount => AppHost.Current.Accounts.Accounts.Count > 1;
-    public bool IsWhatsApp => _session.IsWhatsApp;
-    public bool ShowCredentialsLink => !IsWhatsApp;
+    public bool IsLinkedDevice => _session.IsLinkedDevice;
+    public bool ShowCredentialsLink => !IsLinkedDevice;
+    private bool IsSignal => _session.IsSignal;
+    /// <summary>Signal links by QR code only.</summary>
+    public bool CanUsePhone => !IsSignal;
 
-    public string PhoneHeading => IsWhatsApp ? "Link with phone number" : "Sign in to Telegram";
-    public string PhoneHint => IsWhatsApp
+    public string PhoneHeading => IsLinkedDevice ? "Link with phone number" : "Sign in to Telegram";
+    public string PhoneHint => IsLinkedDevice
         ? "Enter the phone number of your WhatsApp account, with the country code. You'll get a code to type on your phone."
         : "Enter your phone number with the country code.";
-    public string PhoneSubmitText => IsWhatsApp ? "Get code" : "Continue";
-    public string UseQrText => IsWhatsApp ? "Link with QR code instead" : "Log in by QR code instead";
-    public string QrHeading => IsWhatsApp ? "Link WhatsApp" : "Scan to sign in";
-    public string QrHint => IsWhatsApp
+    public string PhoneSubmitText => IsLinkedDevice ? "Get code" : "Continue";
+    public string UseQrText => IsLinkedDevice ? "Link with QR code instead" : "Log in by QR code instead";
+    public string QrHeading => IsLinkedDevice ? $"Link {_session.PlatformName}" : "Scan to sign in";
+    public string QrHint => IsSignal
+        ? "On your phone, open Signal → Settings → Linked devices → Link new device, then point the camera at this code. A new code appears if this one expires. Older messages stay on your phone; new ones show up here."
+        : IsLinkedDevice
         ? "On your phone, open WhatsApp → Settings → Linked devices → Link a device, then point the camera at this code. Your phone needs to stay online for the first sync."
         : "On your phone, open Telegram → Settings → Devices → Link Desktop Device, then point the camera at this code.";
-    public string UsePhoneText => IsWhatsApp ? "Link with phone number instead" : "Log in with phone number instead";
-    public string Disclaimer => IsWhatsApp
+    public string UsePhoneText => IsLinkedDevice ? "Link with phone number instead" : "Log in with phone number instead";
+    public string Disclaimer => IsSignal
+        ? "TeleSimple links to Signal through signal-cli, an independent open-source client (GPL-3.0). It isn't affiliated with Signal or the Signal Technology Foundation. Use at your own risk."
+        : IsLinkedDevice
         ? "TeleSimple links to WhatsApp as a companion device, like WhatsApp Web. It isn't affiliated with WhatsApp or Meta."
         : "TeleSimple is an unofficial client built on Telegram's open TDLib library. It is not developed or endorsed by Telegram.";
 
     public AuthViewModel(TdSession session)
     {
         _session = session;
-        if (session.IsWhatsApp) Step = AuthStep.Qr;
+        if (session.IsLinkedDevice) Step = AuthStep.Qr;
         else _ = PrefillCountryCodeAsync();
     }
 
@@ -135,7 +142,7 @@ public sealed partial class AuthViewModel : ObservableObject
                 break;
             case AuthStage.WaitOtherDeviceConfirmation:
                 // WhatsApp rotates its QR every ~20 s; don't pull the user off the phone-number path.
-                if (!(IsWhatsApp && Step is AuthStep.Phone or AuthStep.PairCode)) Step = AuthStep.Qr;
+                if (!(IsLinkedDevice && Step is AuthStep.Phone or AuthStep.PairCode)) Step = AuthStep.Qr;
                 QrImage = RenderQr(s.QrLink);
                 if (s.FailureMessage != null) Error = s.FailureMessage;
                 break;
@@ -221,7 +228,7 @@ public sealed partial class AuthViewModel : ObservableObject
     {
         Step = AuthStep.Qr;
         await _session.RequestQrCodeAsync();
-        if (IsWhatsApp) Busy = false;
+        if (IsLinkedDevice) Busy = false;
     });
 
     [RelayCommand]

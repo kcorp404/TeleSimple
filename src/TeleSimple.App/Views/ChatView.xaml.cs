@@ -570,7 +570,7 @@ public partial class ChatView : UserControl
     {
         if (_vm == null || !_vm.Composer.HasText) return;
         e.Handled = true;
-        if (_vm.Session.IsWhatsApp) return; // silent, scheduled and when-online sends are Telegram features
+        if (_vm.Session.IsLinkedDevice) return; // silent, scheduled and when-online sends are Telegram features
         var c = _vm.Composer;
         var menu = new ContextMenu { PlacementTarget = SendButton, Placement = PlacementMode.Top };
         menu.Items.Add(ShellView.Item("Send without sound", Glyph.Mute, () => c.SendSilentCommand.ExecuteAsync(null)));

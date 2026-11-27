@@ -29,7 +29,8 @@
                                 <ProgressBar IsIndeterminate="True" Width="80" VerticalAlignment="Center" Visibility="{Binding QrImage, Converter={StaticResource NotVis}}" />
                             </Grid>
                         </Border>
-                        <Button Style="{StaticResource Btn.Link}" Content="{Binding UsePhoneText}" Margin="0,14,0,0" HorizontalAlignment="Left" Command="{Binding UsePhoneCommand}" />
+                        <Button Style="{StaticResource Btn.Link}" Content="{Binding UsePhoneText}" Margin="0,14,0,0" HorizontalAlignment="Left" Command="{Binding UsePhoneCommand}"
+                                Visibility="{Binding CanUsePhone, Converter={StaticResource Vis}}" />
                     </StackPanel>
 
                     <!-- WhatsApp pairing code -->

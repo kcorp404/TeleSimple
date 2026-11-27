@@ -27,7 +27,7 @@ public partial class EmojiPanel : UserControl
     {
         _chat = chat;
         // WhatsApp sticker packs and GIF search aren't available to linked devices.
-        var tabs = chat.Session.IsWhatsApp ? Visibility.Collapsed : Visibility.Visible;
+        var tabs = chat.Session.IsLinkedDevice ? Visibility.Collapsed : Visibility.Visible;
         TabStickers.Visibility = tabs;
         TabGifs.Visibility = tabs;
     }

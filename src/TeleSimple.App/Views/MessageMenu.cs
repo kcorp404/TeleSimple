@@ -39,8 +39,8 @@ public static class MessageMenu
                 var serverList = (available.TopReactions ?? []).Concat(available.RecentReactions ?? []).Concat(available.PopularReactions ?? [])
                     .Where(r => !r.NeedsPremium).Select(r => r.Type).OfType<TdApi.ReactionType.ReactionTypeEmoji>().Select(r => r.Emoji).Distinct().ToList();
                 // WhatsApp accepts any emoji; Telegram only the ones this chat allows.
-                IReadOnlyList<string>? allowed = session.IsWhatsApp ? null : serverList;
-                var emojis = session.IsWhatsApp || serverList.Count > 0 ? QuickReactions.For(session, allowed) : [];
+                IReadOnlyList<string>? allowed = session.IsLinkedDevice ? null : serverList;
+                var emojis = session.IsLinkedDevice || serverList.Count > 0 ? QuickReactions.For(session, allowed) : [];
                 if (emojis.Count > 0)
                 {
                     var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(2, 0, 2, 4) };
@@ -97,7 +97,7 @@ public static class MessageMenu
         if (props.CanBeForwarded && !protectedContent)
             menu.Items.Add(ShellView.Item("Forward", Glyph.Forward, () => Forwarding.ForwardAsync(session, m.ChatId, m.Messages.Select(x => x.Id).ToArray())));
         menu.Items.Add(ShellView.Item("Select", Glyph.Select, () => chat.ToggleSelect(m)));
-        if (m.Text?.Text is { Length: > 0 } && !protectedContent && !session.IsWhatsApp) // Telegram's translation service
+        if (m.Text?.Text is { Length: > 0 } && !protectedContent && !session.IsLinkedDevice) // Telegram's translation service
             menu.Items.Add(ShellView.Item("Translate", Glyph.Translate, () => TranslateAsync(chat, m)));
 
         // File actions
@@ -112,7 +112,7 @@ public static class MessageMenu
                 if (m.Kind == MessageKind.Photo)
                     menu.Items.Add(ShellView.Item("Copy Image", Glyph.Image, () => CopyImage(transfer.LocalPath!)));
             }
-            if (m.Kind == MessageKind.Animation && m.Media?.Main != null && !session.IsWhatsApp)
+            if (m.Kind == MessageKind.Animation && m.Media?.Main != null && !session.IsLinkedDevice)
                 menu.Items.Add(ShellView.Item("Add to GIFs", Glyph.Gif, () => MainViewModel.Try(() => session.SaveAnimationAsync(m.Media.Main.FileId), "Saved to your GIFs")));
         }
 

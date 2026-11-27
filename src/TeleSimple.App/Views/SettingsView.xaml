@@ -110,7 +110,7 @@
                             <TextBox Style="{StaticResource Input}" Margin="0,10,0,0" ui:Ext.Placeholder="Username" Text="{Binding Username, UpdateSourceTrigger=PropertyChanged}"
                                      Visibility="{Binding IsTelegram, Converter={StaticResource Vis}}" />
                             <TextBox Style="{StaticResource Input}" Margin="0,10,0,0" ui:Ext.Placeholder="{Binding BioPlaceholder}" Text="{Binding Bio, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="64" />
-                            <TextBlock Style="{StaticResource Hint}" Margin="0,8,0,0" Text="{Binding ProfileHint}" Visibility="{Binding IsWhatsApp, Converter={StaticResource Vis}}" />
+                            <TextBlock Style="{StaticResource Hint}" Margin="0,8,0,0" Text="{Binding ProfileHint}" Visibility="{Binding IsLinkedDevice, Converter={StaticResource Vis}}" />
                             <Button Style="{StaticResource Btn.Primary}" Content="Save profile" HorizontalAlignment="Right" Margin="0,14,0,0" Command="{Binding SaveProfileCommand}" />
                         </StackPanel>
                     </Border>
@@ -139,7 +139,7 @@
                             <CheckBox Style="{StaticResource SwitchRow}" Content="Unread badge on the taskbar icon" IsChecked="{Binding TaskbarBadge}" />
                             <CheckBox Style="{StaticResource SwitchRow}" Content="Count muted chats in badges" IsChecked="{Binding CountMuted}" />
                             <CheckBox Style="{StaticResource SwitchRow}" Content="One notification per chat, then quiet for 10 minutes (mentions still notify)" IsChecked="{Binding QuietRepeats}"
-                                      Visibility="{Binding IsWhatsApp, Converter={StaticResource Vis}}" />
+                                      Visibility="{Binding IsLinkedDevice, Converter={StaticResource Vis}}" />
                         </StackPanel>
                     </Border>
                     <TextBlock Text="{Binding DefaultsTitle}" Style="{StaticResource Text.Section}" Margin="0,22,0,8" />
@@ -276,7 +276,7 @@
                             <TextBlock Style="{StaticResource Hint}" Text="When off, Ctrl+Enter sends and Enter inserts a new line." />
                             <CheckBox Style="{StaticResource SwitchRow}" Content="Spell check while typing" IsChecked="{Binding SpellCheck}" />
                             <CheckBox Style="{StaticResource SwitchRow}" Content="Generate link previews when sending" IsChecked="{Binding LinkPreviews}" />
-                            <TextBlock Style="{StaticResource Hint}" Margin="0,4,0,8" Visibility="{Binding IsWhatsApp, Converter={StaticResource Vis}}"
+                            <TextBlock Style="{StaticResource Hint}" Margin="0,4,0,8" Visibility="{Binding IsLinkedDevice, Converter={StaticResource Vis}}"
                                        Text="Chats you read here are marked as read on your phone too. Read receipts (blue ticks) follow the privacy setting on your phone." />
                             <Grid Margin="0,9" Visibility="{Binding IsTelegram, Converter={StaticResource Vis}}">
                                 <TextBlock Text="Translate messages to (language code)" VerticalAlignment="Center" />

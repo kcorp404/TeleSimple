@@ -1,3 +1,15 @@
+# TeleSimple 0.9.0-beta.8 — Signal accounts (unofficial, use at your own risk)
+
+- **Signal**, a third account type next to Telegram and WhatsApp. It links to your phone as a linked device,
+  like Signal Desktop, and uses the same chat UI as WhatsApp accounts: local history, unread counts, ticks,
+  notifications with reply, reactions, replies, edits, delete for everyone, formatting, mentions, media, voice
+  notes, groups, profile photos, blocking and forwarding.
+- It runs [signal-cli](https://github.com/AsamK/signal-cli), an independent open-source client that Signal doesn't
+  make or support, so use it at your own risk. On first setup TeleSimple downloads signal-cli and a Java runtime
+  (about 185 MB, SHA-256 checked) and checks for signal-cli updates once a day, because Signal stops accepting
+  old clients.
+- Signal only gives linked devices messages sent after linking; older chats stay on your phone.
+
 # TeleSimple 0.9.0-beta.7 — PDF previews and inline voice messages
 
 - **PDF previews** (Telegram and WhatsApp): a PDF shows its first page in the chat, and opening it shows every page in

@@ -15,11 +15,12 @@ namespace TeleSimple.Core.WhatsApp;
 /// whatsapp-rust bridge, keeps history in a local <see cref="WaStore"/>, and answers the TDLib
 /// functions the UI sends by translating them to WhatsApp operations. State reaches the UI as
 /// ordinary TDLib updates through <see cref="TdCache"/>, so views stay platform-agnostic; the few
-/// places where WhatsApp behaves differently check <see cref="TdSession.IsWhatsApp"/>.
+/// places where WhatsApp behaves differently check <see cref="TdSession.IsLinkedDevice"/>.
 /// </summary>
 public sealed partial class WaSession : TdSession
 {
-    private readonly WaBridge _bridge = new();
+    private readonly IMessengerBridge _bridge;
+    private readonly Platform _platform;
     private readonly WaStore _store;
     private readonly ConcurrentDictionary<long, string> _chatJids = new();   // chat id → jid
     private readonly ConcurrentDictionary<long, string> _userJids = new();   // user id → jid
@@ -35,8 +36,11 @@ public sealed partial class WaSession : TdSession
     private readonly TaskCompletionSource _stopped = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly Dictionary<string, bool> _scopeMuted = new() { ["private"] = false, ["group"] = false, ["channel"] = false };
 
-    public WaSession(AppPaths paths, int slot) : base(paths, slot)
+    /// <summary>A WhatsApp account (whatsapp-rust bridge), or with a Signal bridge a Signal account.</summary>
+    public WaSession(AppPaths paths, int slot, Platform platform = Platform.WhatsApp, IMessengerBridge? bridge = null) : base(paths, slot)
     {
+        _platform = platform;
+        _bridge = bridge ?? new WaBridge();
         // Local history is sealed with a per-account key protected by Windows DPAPI (like the
         // Telegram database key); existing plaintext data is encrypted once.
         var keyFile = Path.Combine(paths.AccountDirectory(slot), "wa.key");
@@ -50,10 +54,18 @@ public sealed partial class WaSession : TdSession
         }
         _store = new WaStore(paths.WhatsAppDataDirectory(slot), key);
         if (fresh && key != null) _store.SealExisting();
-        Cache.IsWhatsApp = true;
+        Cache.IsLinkedDevice = true;
     }
 
-    public override Platform Platform => Platform.WhatsApp;
+    public override Platform Platform => _platform;
+
+    /// <summary>Where the backend keeps its keys: whatsapp-rust's database, or signal-cli's data folder.</summary>
+    private string SessionPath => _platform == Platform.Signal ? Paths.SignalDataDirectory(Slot) : Paths.WhatsAppSessionFile(Slot);
+
+    /// <summary>Whether this slot has been linked before (opens offline-first).</summary>
+    private bool HasLinkedSession => _platform == Platform.Signal
+        ? File.Exists(Path.Combine(SessionPath, "data", "accounts.json"))
+        : File.Exists(SessionPath);
     public override bool IsRunning => _started && !_closing && Auth.Stage is not (AuthStage.Closed or AuthStage.Failed);
     public string FilesDirectory => _store.FilesDirectory;
 
@@ -148,7 +160,7 @@ public sealed partial class WaSession : TdSession
 
         // Offline-first: a previously linked account opens straight into its local history.
         var profile = _store.Profile;
-        if (File.Exists(Paths.WhatsAppSessionFile(Slot)) && profile.Jid.Length > 0)
+        if (HasLinkedSession && profile.Jid.Length > 0)
         {
             _myJid = profile.Jid;
             PublishSelf();
@@ -158,7 +170,7 @@ public sealed partial class WaSession : TdSession
 
         try
         {
-            _bridge.Start(Paths.WhatsAppSessionFile(Slot), AcceptLanguage());
+            _bridge.Start(SessionPath, AcceptLanguage());
         }
         catch (Exception ex) when (ex is FileNotFoundException or InvalidOperationException or System.ComponentModel.Win32Exception)
         {
@@ -423,6 +435,8 @@ public sealed partial class WaSession : TdSession
                 if (File.Exists(f)) File.Delete(f);
             var dir = Paths.WhatsAppDataDirectory(Slot);
             if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true);
+            var signal = Paths.SignalDataDirectory(Slot);
+            if (Directory.Exists(signal)) Directory.Delete(signal, recursive: true);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

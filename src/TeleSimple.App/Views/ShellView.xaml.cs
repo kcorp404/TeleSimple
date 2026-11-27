@@ -312,7 +312,7 @@ public partial class ShellView : UserControl
         if (_vm == null) return;
         var menu = new ContextMenu { PlacementTarget = ComposeButton, Placement = PlacementMode.Bottom };
         menu.Items.Add(Item("New message", Glyph.Edit, () => _vm.NewMessageCommand.Execute(null)));
-        if (_vm.IsWhatsApp)
+        if (_vm.IsLinkedDevice)
         {
             // WhatsApp has no channels or secret chats (every chat is end-to-end encrypted).
             menu.Items.Add(Item("Message a phone number", Glyph.Phone, () => _vm.MessageNumberCommand.Execute(null)));

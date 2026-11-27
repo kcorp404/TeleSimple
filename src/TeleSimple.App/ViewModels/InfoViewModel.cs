@@ -59,7 +59,7 @@ public sealed partial class InfoViewModel : ObservableObject, IDisposable
     [ObservableProperty] private bool _isTelegramPrivate;
     [ObservableProperty] private bool _canBlock;
     [ObservableProperty] private bool _isTelegramGroup;
-    public bool IsWhatsApp => _session.IsWhatsApp;
+    public bool IsLinkedDevice => _session.IsLinkedDevice;
     [ObservableProperty] private string _memberQuery = "";
     [ObservableProperty] private MediaFilter _sharedFilter = MediaFilter.PhotosAndVideos;
     [ObservableProperty] private string _sharedEmptyText = "";
@@ -99,11 +99,13 @@ public sealed partial class InfoViewModel : ObservableObject, IDisposable
         IsSecret = kind == ChatKind.Secret;
         IsBlocked = chat.BlockList is TdApi.BlockList.BlockListMain;
         // Secret chats, blocking and invite links are Telegram features TeleSimple exposes only there.
-        IsTelegramPrivate = IsPrivate && !_session.IsWhatsApp;
+        IsTelegramPrivate = IsPrivate && !_session.IsLinkedDevice;
         CanBlock = IsPrivate;
-        IsTelegramGroup = IsGroup && !_session.IsWhatsApp;
-        EncryptionNote = _session.IsWhatsApp
+        IsTelegramGroup = IsGroup && !_session.IsLinkedDevice;
+        EncryptionNote = _session.IsLinkedDevice
             ? (kind == ChatKind.SavedMessages ? null
+                : _session.IsSignal
+                ? "End-to-end encrypted with the Signal protocol between your devices and theirs. The history shown here is stored only on this PC."
                 : "End-to-end encrypted: WhatsApp secures messages with the Signal protocol between your devices and theirs. The history shown here is stored only on this PC.")
             : IsSecret
             ? "Secret chat: messages are end-to-end encrypted between this device and the other person's device, are not stored in the Telegram cloud, and are only available on this PC."

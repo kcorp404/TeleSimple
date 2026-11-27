@@ -12,8 +12,11 @@ Telegram underneath. TeleSimple is not made or endorsed by Telegram.
 - **WhatsApp accounts too (unofficial, use at your own risk)** — link WhatsApp as a companion device
   through [whatsapp-rust](https://github.com/oxidezap/whatsapp-rust) and switch between Telegram and
   WhatsApp accounts like in a unified messenger. Each account keeps its own chats; there is no merged inbox.
+- **Signal accounts too (unofficial, use at your own risk)** — link Signal as a linked device through
+  [signal-cli](https://github.com/AsamK/signal-cli), with the same WhatsApp-style chat UI. signal-cli and a Java
+  runtime are downloaded on first use (about 185 MB) and kept up to date; nothing extra ships in the installer.
 
-> Status: **beta (0.9.0-beta.1)**. See [FEATURES.md](FEATURES.md) for exactly what is implemented
+> Status: **beta (0.9.0-beta.8)**. See [FEATURES.md](FEATURES.md) for exactly what is implemented
 > and verified, and [ROADMAP.md](ROADMAP.md) for known gaps.
 
 ## Install
@@ -114,6 +117,8 @@ Read [ARCHITECTURE.md](ARCHITECTURE.md) for the design and trade-offs.
 - Cloud chats use Telegram's client-server encryption and live on Telegram's servers. **Only Secret Chats are end-to-end encrypted**, and TeleSimple labels them as such.
 - WhatsApp accounts talk only to WhatsApp's servers (via the local bridge process). Messages are end-to-end
   encrypted by WhatsApp's Signal protocol; the history TeleSimple shows is kept in that account's folder on this PC.
+- Signal accounts talk only to Signal's servers, through signal-cli running locally over stdin/stdout (no
+  network port is opened). signal-cli's keys and attachments live in that account's `signal-data` folder.
 
 ### Behaving like the official clients
 
@@ -138,7 +143,25 @@ the WhatsApp Web multi-device protocol. It works like WhatsApp Web (your phone s
 but WhatsApp can restrict accounts that use unofficial clients — looking like WhatsApp Web reduces that
 risk; it doesn't remove it. The app says so once, in the account-type wizard.
 
+### Signal: use at your own risk
+
+Signal has no API for third-party apps and doesn't support them. TeleSimple drives
+[signal-cli](https://github.com/AsamK/signal-cli) (GPL-3.0), an independent command-line client, as a linked
+device: your phone stays the primary device, and like Signal Desktop it only gets messages sent after linking.
+On first use TeleSimple downloads the latest signal-cli release from GitHub and Eclipse Temurin's Java 25
+runtime from Adoptium, and checks both against the SHA-256 their publishers list. Signal stops accepting
+clients older than about three months, so TeleSimple checks for a newer signal-cli once a day.
+
+TeleSimple talks to signal-cli directly over JSON-RPC instead of running
+[signal-cli-rest-api](https://github.com/bbernhard/signal-cli-rest-api): that project wraps the same signal-cli
+in a Docker-oriented HTTP server, and an unauthenticated localhost HTTP API would let any local program read
+and send your messages.
+
+Not supported on Signal yet: polls, stories, calls, payments, and syncing pin/mute/archive with the phone
+(those apply on this PC only). To unlink, remove "TeleSimple (Windows)" under Signal → Settings → Linked devices.
+
 ## Legal
 
-Telegram is a trademark of Telegram FZ-LLC. WhatsApp is a trademark of WhatsApp LLC. TeleSimple is an
-independent project and is not affiliated with Telegram, WhatsApp or Meta. Third-party licences: [LICENSE-NOTICE.txt](LICENSE-NOTICE.txt).
+Telegram is a trademark of Telegram FZ-LLC. WhatsApp is a trademark of WhatsApp LLC. Signal is a trademark of
+the Signal Technology Foundation. TeleSimple is an independent project and is not affiliated with Telegram,
+WhatsApp, Meta or Signal. Third-party licences: [LICENSE-NOTICE.txt](LICENSE-NOTICE.txt).

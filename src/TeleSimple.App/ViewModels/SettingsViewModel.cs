@@ -134,32 +134,40 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
     }
 
     // ---- platform-specific wording (the settings page adapts to the open account)
-    public bool IsWhatsApp => _session.IsWhatsApp;
-    public bool IsTelegram => !_session.IsWhatsApp;
-    public string NamePlaceholder => IsWhatsApp ? "Your name" : "First name";
-    public string BioPlaceholder => IsWhatsApp ? "About" : "Bio";
-    public string LogOutTitle => IsWhatsApp ? "Unlink this PC" : "Log out";
-    public string LogOutHint => IsWhatsApp
+    public bool IsLinkedDevice => _session.IsLinkedDevice;
+    public bool IsTelegram => !_session.IsLinkedDevice;
+    public string NamePlaceholder => IsLinkedDevice ? "Your name" : "First name";
+    public string BioPlaceholder => IsLinkedDevice ? "About" : "Bio";
+    public string LogOutTitle => IsLinkedDevice ? "Unlink this PC" : "Log out";
+    public string LogOutHint => _session.IsSignal
+        ? "Deletes this PC's Signal keys and local history. Then remove \"TeleSimple (Windows)\" under Signal → Settings → Linked devices on your phone. Your phone keeps all chats."
+        : IsLinkedDevice
         ? "Removes TeleSimple from your WhatsApp linked devices and deletes its local history on this PC. Your phone keeps all chats."
         : "Sign out of this account on this PC. Other devices stay signed in.";
-    public string ProfileHint => IsWhatsApp
+    public string ProfileHint => IsLinkedDevice
         ? "Your name is what people see when you message them; About is the short status on your profile."
         : "";
-    public string DefaultsTitle => IsWhatsApp ? "DEFAULTS FOR THIS ACCOUNT ON THIS PC" : "TELEGRAM DEFAULTS (SYNCED WITH YOUR ACCOUNT)";
-    public string NotificationsHint => IsWhatsApp
+    public string DefaultsTitle => IsLinkedDevice ? "DEFAULTS FOR THIS ACCOUNT ON THIS PC" : "TELEGRAM DEFAULTS (SYNCED WITH YOUR ACCOUNT)";
+    public string NotificationsHint => _session.IsSignal
+        ? "Per-chat mute is set from a chat's menu and applies on this PC only."
+        : IsLinkedDevice
         ? "Per-chat mute is set from a chat's menu and syncs with WhatsApp on your phone."
         : "Per-chat notifications are set from a chat's menu (Mute / Unmute). Secret chat notifications never include message text.";
-    public string FormattingHelp => IsWhatsApp
+    public string FormattingHelp => IsLinkedDevice
         ? "*bold* · _italic_ · ~strikethrough~ · `code` · ```monospace```  (Telegram-style **bold** also works and is converted)"
         : "**bold** · __italic__ · ~~strikethrough~~ · `code` · ```code block``` · ||spoiler|| · [text](https://link)";
-    public string LanguageHint => IsWhatsApp
+    public string LanguageHint => IsLinkedDevice
         ? "This beta ships in English only. Dates, times and numbers follow your Windows region settings."
         : "This beta ships in English only. Dates, times and numbers follow your Windows region settings. Message translation uses Telegram's translation service (Chat settings).";
-    public string AboutText => IsWhatsApp
+    public string AboutText => _session.IsSignal
+        ? "This account connects as a linked device through signal-cli (AsamK/signal-cli, GPL-3.0), an unofficial command-line Signal client that TeleSimple downloads on first use and runs on a Java runtime (Eclipse Temurin). Signal is a trademark of the Signal Technology Foundation; TeleSimple is not affiliated with Signal."
+        : IsLinkedDevice
         ? "This account connects as a linked device through whatsapp-rust, an open-source implementation of the WhatsApp Web multi-device protocol (MIT licence). WhatsApp is a trademark of WhatsApp LLC; TeleSimple is not affiliated with WhatsApp or Meta."
         : "TeleSimple is an independent, unofficial Telegram client for Windows. It uses TDLib (Telegram Database Library, Boost Software License 1.0) and Telegram's official API. Telegram is a trademark of Telegram FZ-LLC; TeleSimple is not affiliated with or endorsed by Telegram.";
     public string EmojiDisclaimer => EmojiFontDownloader.Disclaimer;
-    public string EncryptionText => IsWhatsApp
+    public string EncryptionText => _session.IsSignal
+        ? "Signal messages are end-to-end encrypted (Signal protocol). Your phone is the primary device; Signal doesn't share older history with linked devices, so only messages from after linking are here, kept on this PC in this account's data folder."
+        : IsLinkedDevice
         ? "WhatsApp messages are end-to-end encrypted (Signal protocol). Your phone is the primary device; the history shown here is kept only on this PC, in this account's data folder."
         : "Cloud chats use Telegram's client-server encryption (MTProto) and are stored on Telegram's servers. Only Secret Chats are end-to-end encrypted.";
 
@@ -269,8 +277,8 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
     {
         var me = _session.Cache.GetUser(_session.Cache.MyUserId);
         if (me == null) return;
-        FirstName = IsWhatsApp ? $"{me.FirstName} {me.LastName}".Trim() : me.FirstName;
-        LastName = IsWhatsApp ? "" : me.LastName;
+        FirstName = IsLinkedDevice ? $"{me.FirstName} {me.LastName}".Trim() : me.FirstName;
+        LastName = IsLinkedDevice ? "" : me.LastName;
         Username = ChatInfo.PrimaryUsername(me.Usernames) ?? "";
         Phone = string.IsNullOrEmpty(me.PhoneNumber) ? "Hidden" : "+" + me.PhoneNumber;
         Bio = _session.Cache.GetUserFullInfo(me.Id)?.Bio?.Text ?? "";
@@ -321,8 +329,8 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
     [RelayCommand]
     private async Task SaveProfile()
     {
-        if (string.IsNullOrWhiteSpace(FirstName)) { MainViewModel.Notify(IsWhatsApp ? "Your name can't be empty." : "First name can't be empty.", true); return; }
-        if (IsWhatsApp)
+        if (string.IsNullOrWhiteSpace(FirstName)) { MainViewModel.Notify(IsLinkedDevice ? "Your name can't be empty." : "First name can't be empty.", true); return; }
+        if (IsLinkedDevice)
         {
             await MainViewModel.Try(async () =>
             {
@@ -346,7 +354,7 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
         var dlg = new Microsoft.Win32.OpenFileDialog { Filter = "Images|*.jpg;*.jpeg;*.png;*.webp;*.bmp" };
         if (dlg.ShowDialog() != true) return;
         var path = dlg.FileName;
-        if (IsWhatsApp)
+        if (IsLinkedDevice)
         {
             // WhatsApp profile photos are square JPEGs (640 px, as the official apps upload).
             try { path = Services.ImageTools.SquareJpeg(dlg.FileName, 640, AppHost.Current.Paths.TempDirectory); }
@@ -362,9 +370,12 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
     [RelayCommand]
     private async Task LogOut()
     {
-        if (IsWhatsApp)
+        if (IsLinkedDevice)
         {
-            if (!Dialogs.Confirm("Unlink this PC?", "TeleSimple will be removed from your WhatsApp linked devices and its local history on this PC will be deleted. Your phone keeps all chats.", "Unlink", danger: true)) return;
+            var body = _session.IsSignal
+                ? "TeleSimple's Signal keys and local history on this PC will be deleted. Afterwards, remove \"TeleSimple (Windows)\" under Signal → Settings → Linked devices on your phone. Your phone keeps all chats."
+                : "TeleSimple will be removed from your WhatsApp linked devices and its local history on this PC will be deleted. Your phone keeps all chats.";
+            if (!Dialogs.Confirm("Unlink this PC?", body, "Unlink", danger: true)) return;
         }
         else if (!Dialogs.Confirm("Log out?", "TeleSimple will sign out of this account on this PC and delete its local data. Secret chats on this device will be lost.", "Log out", danger: true)) return;
         await MainViewModel.Try(AppHost.Current.LogOutAsync);

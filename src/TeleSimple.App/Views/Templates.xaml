@@ -33,7 +33,12 @@
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,22,0,0">
                     <Button Style="{StaticResource Btn.Secondary}" Content="Change API credentials" Command="{Binding EditCredentialsCommand}" Margin="0,0,8,0"
                             Visibility="{Binding ShowCredentials, Converter={StaticResource Vis}}" />
-                    <Button Style="{StaticResource Btn.Danger}" Content="Reset local data" Command="{Binding ResetLocalDataCommand}" />
+                    <Button Style="{StaticResource Btn.Danger}" Content="Reset local data" Command="{Binding ResetLocalDataCommand}"
+                            Visibility="{Binding ShowReset, Converter={StaticResource Vis}}" />
+                    <Button Style="{StaticResource Btn.Primary}" Content="Try again" Command="{Binding RetryCommand}" Margin="0,0,8,0"
+                            Visibility="{Binding ShowRetry, Converter={StaticResource Vis}}" />
+                    <Button Style="{StaticResource Btn.Secondary}" Content="Choose a different account type" Command="{Binding ChooseOtherCommand}"
+                            Visibility="{Binding ShowRetry, Converter={StaticResource Vis}}" />
                 </StackPanel>
             </StackPanel>
         </Grid>

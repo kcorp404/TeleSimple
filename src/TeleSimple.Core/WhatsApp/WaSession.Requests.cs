@@ -364,7 +364,7 @@ public sealed partial class WaSession
                 {
                     FilesSize = _store.FilesSize(),
                     FileCount = _store.FilesCount(),
-                    DatabaseSize = _store.DataSize() + SizeOf(Paths.WhatsAppSessionFile(Slot)),
+                    DatabaseSize = _store.DataSize() + (_platform == Accounts.Platform.Signal ? 0 : SizeOf(Paths.WhatsAppSessionFile(Slot))),
                     LanguagePackDatabaseSize = 0,
                     LogSize = 0,
                 };
@@ -874,6 +874,8 @@ public sealed partial class WaSession
         await _bridge.CallAsync("react", new JsonObject
         {
             ["chat"] = jid, ["target"] = m.WaId, ["from_me"] = m.FromMe, ["sender"] = m.FromMe ? "" : J(m.Sender), ["emoji"] = emoji,
+            // Signal removes a reaction by naming it.
+            ["old_emoji"] = m.Reactions?.GetValueOrDefault("me") ?? "",
         }).ConfigureAwait(false);
         m.Reactions ??= new Dictionary<string, string>(StringComparer.Ordinal);
         if (emoji.Length == 0) m.Reactions.Remove("me"); else m.Reactions["me"] = emoji;

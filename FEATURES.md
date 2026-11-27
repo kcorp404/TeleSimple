@@ -110,6 +110,28 @@ Legend:
 | Voice and video calls (incoming/outgoing, mute, camera, emoji key, rating), call device settings | 🟡 native engine loads and opens devices in tests; not yet run in a live call |
 | Local passcode lock (Ctrl+L, auto-lock on idle, private notifications while locked) | 🟡 |
 
+## Signal accounts
+
+Signal support (through signal-cli) **has not been run against a Signal account yet**; everything below is 🟡 until it is.
+The JSON-RPC link flow (`startLink`) was checked against signal-cli 0.14.10 on Windows.
+
+| Feature | Status |
+|---|---|
+| Signal card in the account-type choice, with an at-your-own-risk note | 🟡 |
+| First-run download of signal-cli + Java 25 (SHA-256 checked), daily update check, retry on failure | 🟡 download and hash check tested |
+| Link by QR code (Signal → Linked devices), fresh code when one expires | 🟡 |
+| Contacts and profile names from the phone; number/UUID merge | 🟡 |
+| Send / receive text with formatting (bold, italic, strikethrough, monospace), mentions, replies, edits, delete for everyone | 🟡 |
+| Photos, videos, voice notes, audio, files (send and receive), link previews | 🟡 |
+| Reactions, delivery/read receipts, typing indicators | 🟡 |
+| Read on the phone clears unread here; read here sends read receipts and syncs to the phone | 🟡 |
+| Groups: list, members and admins, create, rename, leave | 🟡 |
+| Profile photos (contacts, groups, your own), blocking, forwarding | 🟡 |
+| Profile: name and About | 🟡 |
+| Disappearing-message timer followed | 🟡 |
+| Unlink (deletes this PC's data; remove the device on the phone) | 🟡 |
+| Older history (Signal never shares it with linked devices), polls, stories, calls | ❌ |
+
 ## WhatsApp accounts
 
 WhatsApp support **has not been run against a WhatsApp account yet**; everything below is 🟡 until it is.

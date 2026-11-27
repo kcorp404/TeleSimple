@@ -67,7 +67,7 @@ public sealed class AccountItem
     public required AccountInfo Info { get; init; }
     public bool IsActive { get; init; }
     public string Name => string.IsNullOrEmpty(Info.DisplayName) ? (Info.IsAuthorized ? "Account" : "Not signed in") : Info.DisplayName;
-    public string PlatformName => Info.Platform == Platform.WhatsApp ? "WhatsApp" : "Telegram";
+    public string PlatformName => Info.Platform switch { Platform.WhatsApp => "WhatsApp", Platform.Signal => "Signal", _ => "Telegram" };
 }
 
 /// <summary>The signed-in workspace: navigation rail, middle list column, open chat and side panels.</summary>
@@ -107,8 +107,8 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
     [ObservableProperty] private bool _contactsLoading;
 
     public bool HasMainContent => ActiveChat != null || Settings != null;
-    public bool IsWhatsApp => _session.IsWhatsApp;
-    public string SavedTitle => _session.IsWhatsApp ? "Message yourself" : "Saved Messages";
+    public bool IsLinkedDevice => _session.IsLinkedDevice;
+    public string SavedTitle => _session.IsLinkedDevice ? "Message yourself" : "Saved Messages";
     public string EmptyHint => $"Ctrl+K to search · Ctrl+0 for {SavedTitle}";
 
     private RailItem? Rail(string key) => RailTop.Concat(RailBottom).FirstOrDefault(r => r.Key == key);
@@ -124,7 +124,7 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
         IsInfoOpen = AppHost.Current.Settings.Current.InfoPanelOpen;
 
         // WhatsApp has no channels in the chat list (newsletters live in Updates).
-        var wa = session.IsWhatsApp;
+        var wa = session.IsLinkedDevice;
         RailTop.Add(new RailItem { Key = "all", Label = "All chats", Glyph = Glyph.Chat, Filter = ChatFilter.All });
         RailTop.Add(new RailItem { Key = "personal", Label = "Personal", Glyph = Glyph.Contact, Filter = ChatFilter.Personal });
         RailTop.Add(new RailItem { Key = "groups", Label = "Groups", Glyph = Glyph.People, Filter = ChatFilter.Groups });
@@ -151,7 +151,7 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
 
         SelectRail(RailTop[0]);
         Notifications.Attach(this);
-        if (!session.IsWhatsApp) _calls = new CallManager(session);
+        if (!session.IsLinkedDevice) _calls = new CallManager(session);
     }
 
     private void RefreshMe()
@@ -581,7 +581,7 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
         if (chat == null) return;
         var kind = ChatInfo.KindOf(chat, _session.Cache);
         var option = chat.CanBeDeletedForAllUsers && kind is ChatKind.Private or ChatKind.Bot ? $"Also clear for {chat.Title}" : null;
-        var body = _session.IsWhatsApp
+        var body = _session.IsLinkedDevice
             ? $"Delete all messages in “{ChatInfo.Title(chat, _session.Cache)}”? This also clears the chat on your phone."
             : $"Delete all messages in “{ChatInfo.Title(chat, _session.Cache)}”? This can't be undone.";
         var (ok, revoke) = Dialogs.ConfirmWithOption("Clear history?", body, "Clear", option, false);
@@ -596,8 +596,8 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
         var title = ChatInfo.Title(chat, _session.Cache);
         var (verb, body) = kind switch
         {
-            _ when _session.IsWhatsApp && ChatInfo.IsGroup(kind) => ("Leave group", $"Leave “{title}” and delete the chat? This also removes it from your phone."),
-            _ when _session.IsWhatsApp => ("Delete chat", $"Delete the chat with {title}? This also deletes it on your phone."),
+            _ when _session.IsLinkedDevice && ChatInfo.IsGroup(kind) => ("Leave group", $"Leave “{title}” and delete the chat? This also removes it from your phone."),
+            _ when _session.IsLinkedDevice => ("Delete chat", $"Delete the chat with {title}? This also deletes it on your phone."),
             ChatKind.Channel => ("Leave channel", $"Leave “{title}”?"),
             ChatKind.BasicGroup or ChatKind.Supergroup => ("Leave group", $"Leave “{title}” and delete it from your chat list?"),
             _ => ("Delete chat", $"Delete the chat with {title}? This can't be undone."),

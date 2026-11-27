@@ -11,11 +11,26 @@ namespace TeleSimple.Core.WhatsApp;
 public sealed class WaBridgeException(string message) : Exception(message);
 
 /// <summary>
+/// The engine's view of a messaging backend: the WhatsApp bridge process, or the Signal adapter
+/// that speaks the same JSON-lines protocol on top of signal-cli.
+/// </summary>
+public interface IMessengerBridge : IAsyncDisposable
+{
+    event Action<JsonElement>? EventReceived;
+    event Action<bool>? Exited;
+    bool IsRunning { get; }
+    void Start(string sessionPath, string? acceptLanguage = null);
+    Task<JsonElement> CallAsync(string command, JsonObject? args = null, TimeSpan? timeout = null);
+    void Post(string command, JsonObject? args = null);
+    Task StopAsync(TimeSpan timeout);
+}
+
+/// <summary>
 /// Runs telesimple-wa.exe (the whatsapp-rust bridge) and speaks its JSON-lines protocol:
 /// commands with an id on stdin, events and {"t":"resp"} replies on stdout. The bridge's
 /// stderr is diagnostics only and is logged at debug level without message content.
 /// </summary>
-public sealed class WaBridge : IAsyncDisposable
+public sealed class WaBridge : IMessengerBridge
 {
     public const string ExecutableName = "telesimple-wa.exe";
 

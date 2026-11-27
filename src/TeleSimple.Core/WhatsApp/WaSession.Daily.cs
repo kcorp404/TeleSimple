@@ -79,7 +79,7 @@ public sealed partial class WaSession
         if (_closing) return;
         try
         {
-            _bridge.Start(Paths.WhatsAppSessionFile(Slot), AcceptLanguage());
+            _bridge.Start(SessionPath, AcceptLanguage());
         }
         catch (Exception ex) when (ex is FileNotFoundException or InvalidOperationException or System.ComponentModel.Win32Exception)
         {
@@ -164,7 +164,8 @@ public sealed partial class WaSession
     /// </summary>
     private void RequestOlderHistory(string jid)
     {
-        if (!_connected || _closing || jid == "status@broadcast") return;
+        // Signal never shares history with a linked device: only what arrives after linking exists.
+        if (!_connected || _closing || jid == "status@broadcast" || _platform == Accounts.Platform.Signal) return;
         var c = _store.GetChat(jid);
         if (c == null || c.HistoryExhausted) return;
         var now = DateTimeOffset.UtcNow;

@@ -22,7 +22,7 @@ public static class QuickReactions
     private static List<string> Stored(TdSession session)
     {
         var s = AppHost.Current.Settings.Current;
-        return session.IsWhatsApp ? s.QuickReactionsWhatsApp : s.QuickReactionsTelegram;
+        return session.IsLinkedDevice ? s.QuickReactionsWhatsApp : s.QuickReactionsTelegram;
     }
 
     /// <summary>
@@ -45,7 +45,7 @@ public static class QuickReactions
         var list = emoji.Take(Max).ToList();
         AppHost.Current.Settings.Update(s =>
         {
-            if (session.IsWhatsApp) s.QuickReactionsWhatsApp = list;
+            if (session.IsLinkedDevice) s.QuickReactionsWhatsApp = list;
             else s.QuickReactionsTelegram = list;
         });
     }

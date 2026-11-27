@@ -13,6 +13,9 @@ public sealed partial class PlatformChoiceViewModel(bool isAdditional) : Observa
     public const string WhatsAppRiskNote =
         "Unofficial · use at your own risk. WhatsApp's Terms of Service don't allow third-party clients, and accounts using them can be restricted.";
 
+    public const string SignalRiskNote =
+        "Unofficial · use at your own risk. Runs signal-cli, an independent client Signal doesn't make or support. The first setup downloads about 185 MB (a Java runtime and signal-cli).";
+
     public bool IsAdditional { get; } = isAdditional;
     public string Heading => IsAdditional ? "Add an account" : "Welcome to TeleSimple";
     public string Intro => IsAdditional
@@ -32,6 +35,9 @@ public sealed partial class PlatformChoiceViewModel(bool isAdditional) : Observa
 
     [RelayCommand]
     private Task ChooseWhatsApp() => Choose(Platform.WhatsApp);
+
+    [RelayCommand]
+    private Task ChooseSignal() => Choose(Platform.Signal);
 
     private async Task Choose(Platform platform)
     {

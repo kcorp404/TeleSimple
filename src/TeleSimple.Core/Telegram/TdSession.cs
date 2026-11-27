@@ -40,7 +40,19 @@ public partial class TdSession : IAsyncDisposable
     public bool IsReady => Auth.Stage == AuthStage.Ready;
     public virtual bool IsRunning => _client != null && Auth.Stage is not (AuthStage.Closed or AuthStage.Failed);
     public virtual Accounts.Platform Platform => Accounts.Platform.Telegram;
-    public bool IsWhatsApp => Platform == Accounts.Platform.WhatsApp;
+    /// <summary>
+    /// A companion device of a phone account (WhatsApp, Signal): the WhatsApp-style UI applies
+    /// (no Telegram-only features, local history, "Message yourself", unlink instead of log out).
+    /// </summary>
+    public bool IsLinkedDevice => Platform is Accounts.Platform.WhatsApp or Accounts.Platform.Signal;
+    public bool IsSignal => Platform == Accounts.Platform.Signal;
+    /// <summary>"Telegram", "WhatsApp" or "Signal", for user-facing text.</summary>
+    public string PlatformName => Platform switch
+    {
+        Accounts.Platform.WhatsApp => "WhatsApp",
+        Accounts.Platform.Signal => "Signal",
+        _ => "Telegram",
+    };
     protected AppPaths Paths => _paths;
 
     /// <summary>Raised on the TDLib thread whenever the authorization stage changes.</summary>

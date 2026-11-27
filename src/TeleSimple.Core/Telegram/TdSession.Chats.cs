@@ -99,7 +99,7 @@ public partial class TdSession
     public async Task DeleteOrLeaveChatAsync(long chatId, bool forEveryone)
     {
         var chat = Cache.GetChat(chatId) ?? throw new InvalidOperationException("Unknown chat");
-        if (IsWhatsApp)
+        if (IsLinkedDevice)
         {
             // WhatsApp: leave the group first (as the phone does), then delete the chat everywhere.
             if (chat.Type is TdApi.ChatType.ChatTypeBasicGroup && Cache.GetBasicGroup(((TdApi.ChatType.ChatTypeBasicGroup)chat.Type).BasicGroupId)?.Status is not TdApi.ChatMemberStatus.ChatMemberStatusLeft)
