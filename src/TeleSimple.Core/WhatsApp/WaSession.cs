@@ -178,6 +178,7 @@ public sealed partial class WaSession : TdSession
             PublishAuth(new AuthSnapshot(AuthStage.Failed) { FailureMessage = ex.Message });
         }
         NetworkChange.NetworkAvailabilityChanged += OnNetworkChanged;
+        _muteTimer = new Timer(_ => { if (!_closing) ExpireMutes(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()); }, null, 1000, 1000);
         Log.Info("wa", $"WhatsApp session started for slot {Slot}");
         return Task.CompletedTask;
     }
@@ -211,6 +212,7 @@ public sealed partial class WaSession : TdSession
         _bridge.EventReceived -= OnBridgeEvent;
         await _bridge.StopAsync(timeout ?? TimeSpan.FromSeconds(4)).ConfigureAwait(false);
         _countsTimer?.Dispose();
+        _muteTimer?.Dispose();
         _store.Dispose();
         if (Auth.Stage != AuthStage.Closed) PublishAuth(new AuthSnapshot(AuthStage.Closed));
         Log.Info("wa", $"WhatsApp session closed for slot {Slot}");
@@ -326,7 +328,7 @@ public sealed partial class WaSession : TdSession
                 MutateChat(Str(e, "jid"), c => c.PinnedTs = Bool(e, "pinned") ? DateTimeOffset.UtcNow.ToUnixTimeSeconds() : 0, positions: true);
                 break;
             case "mute":
-                MutateChat(Str(e, "jid"), c => c.MuteEnd = Bool(e, "muted") ? NormalizeMuteEnd(Num(e, "until")) : 0, notifications: true);
+                ApplyMute(e);
                 break;
             case "archive":
                 MutateChat(Str(e, "jid"), c => c.Archived = Bool(e, "archived"), positions: true);
@@ -391,6 +393,17 @@ public sealed partial class WaSession : TdSession
         _ => raw,                      // milliseconds
     };
 
+    private void ApplyMute(JsonElement e)
+    {
+        var timestamp = Num(e, "timestamp_ms");
+        MutateChat(Str(e, "jid"), c =>
+        {
+            if (timestamp > 0 && timestamp < c.MuteUpdatedAt) return;
+            c.MuteEnd = Bool(e, "muted") ? NormalizeMuteEnd(Num(e, "until")) : 0;
+            c.MuteUpdatedAt = Math.Max(c.MuteUpdatedAt, Math.Max(1, timestamp));
+        }, notifications: true);
+    }
+
     private void OnConnected(string me, string name)
     {
         me = J(me);
@@ -405,6 +418,7 @@ public sealed partial class WaSession : TdSession
         PublishSelf();
         if (firstLink) PublishAllChats();
         OnConnectedDaily();
+        if (_platform == Platform.WhatsApp) _ = ResyncChatStateAsync();
         Publish(new TdApi.Update.UpdateConnectionState { State = new TdApi.ConnectionState.ConnectionStateReady() });
         if (!IsReady) PublishAuth(new AuthSnapshot(AuthStage.Ready));
         if (!_everConnected)
@@ -590,6 +604,7 @@ public sealed partial class WaSession : TdSession
         if (jid.Length == 0) return;
         var participants = new List<(string, bool)>();
         if (g.TryGetProperty("participants", out var ps) && ps.ValueKind == JsonValueKind.Array)
+        {
             foreach (var p in ps.EnumerateArray())
             {
                 var pj = J(Str(p, "jid"));
@@ -599,8 +614,10 @@ public sealed partial class WaSession : TdSession
                 // LID participants: remember the phone-number name under the LID too.
                 if (pn.Length > 0 && pn != pj && _store.GetName(pj) == null && _store.GetName(pn) is { } pnName) _store.SetName(pj, pnName);
             }
-        _groupParticipants[jid] = participants;
-        _groupMembers[jid] = participants.Count;
+            _groupParticipants[jid] = participants;
+            _groupMembers[jid] = participants.Count;
+        }
+        else if (Has(g, "participant_count")) _groupMembers[jid] = (int)Num(g, "participant_count");
         var subject = Str(g, "subject");
         var description = Str(g, "description");
         var c = _store.GetOrAddChat(jid, out var created);
@@ -608,7 +625,7 @@ public sealed partial class WaSession : TdSession
         lock (_store.Gate)
         {
             if (subject.Length > 0) c.Name = subject;
-            c.Description = description;
+            if (Has(g, "description")) c.Description = description;
         }
         _store.MarkChatsDirty();
         if (created) PublishChat(c);

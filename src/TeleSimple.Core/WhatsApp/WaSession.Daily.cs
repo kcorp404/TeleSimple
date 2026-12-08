@@ -238,9 +238,12 @@ public sealed partial class WaSession
                 PublishLastMessage(merged);
                 PublishReadInbox(merged);
                 PublishPositions(merged);
+                Publish(new TdApi.Update.UpdateChatNotificationSettings { ChatId = ChatIdFor(pn), NotificationSettings = NotificationSettingsOf(merged) });
             }
         }
         RefreshUser(pn);
+        foreach (var message in _store.All(pn).Where(m => m.Reactions != null))
+            Publish(new TdApi.Update.UpdateMessageInteractionInfo { ChatId = ChatIdFor(pn), MessageId = message.Id, InteractionInfo = InteractionOf(message) });
         PublishUnreadCountsSoon();
         Log.Info("wa", "Merged a chat that WhatsApp addressed by its private id");
     }
