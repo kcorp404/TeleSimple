@@ -70,8 +70,7 @@ Downloaded at runtime (not included in TeleSimple's installer or repository), on
 - Eclipse Temurin JRE 25 — GPL-2.0 with the Classpath Exception — https://adoptium.net. Fetched from the
   Adoptium API to run signal-cli.
 
-TeleSimple's own source code is licensed under the MIT License (see LICENSE).
-Avalonia UI (macOS desktop preview)
-  https://github.com/AvaloniaUI/Avalonia — MIT
+- Avalonia UI (macOS desktop preview) — MIT — https://github.com/AvaloniaUI/Avalonia
   Copyright (c) AvaloniaUI contributors. Distributed under the MIT licence.
 
+TeleSimple's own source code is licensed under the MIT License (see LICENSE).

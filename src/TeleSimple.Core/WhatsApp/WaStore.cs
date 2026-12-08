@@ -621,7 +621,12 @@ public sealed class WaStore : IDisposable
             var oldIds = source.ById.Keys.ToArray();
             foreach (var m in source.ById.Values.ToList())
             {
-                if (m.WaId.Length > 0 && dest.ByWaId.ContainsKey(m.WaId)) continue;
+                if (m.WaId.Length > 0 && dest.ByWaId.TryGetValue(m.WaId, out var existing))
+                {
+                    MergeMessageState(existing, m);
+                    Append(toJid, dest, existing);
+                    continue;
+                }
                 m.Id = AllocateId(dest, m.Ts);
                 dest.ById[m.Id] = m;
                 if (m.WaId.Length > 0) dest.ByWaId[m.WaId] = m;

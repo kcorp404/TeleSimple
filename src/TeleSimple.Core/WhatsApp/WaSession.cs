@@ -604,6 +604,7 @@ public sealed partial class WaSession : TdSession
         if (jid.Length == 0) return;
         var participants = new List<(string, bool)>();
         if (g.TryGetProperty("participants", out var ps) && ps.ValueKind == JsonValueKind.Array)
+        {
             foreach (var p in ps.EnumerateArray())
             {
                 var pj = J(Str(p, "jid"));
@@ -613,8 +614,10 @@ public sealed partial class WaSession : TdSession
                 // LID participants: remember the phone-number name under the LID too.
                 if (pn.Length > 0 && pn != pj && _store.GetName(pj) == null && _store.GetName(pn) is { } pnName) _store.SetName(pj, pnName);
             }
-        _groupParticipants[jid] = participants;
-        _groupMembers[jid] = participants.Count;
+            _groupParticipants[jid] = participants;
+            _groupMembers[jid] = participants.Count;
+        }
+        else if (Has(g, "participant_count")) _groupMembers[jid] = (int)Num(g, "participant_count");
         var subject = Str(g, "subject");
         var description = Str(g, "description");
         var c = _store.GetOrAddChat(jid, out var created);
@@ -622,7 +625,7 @@ public sealed partial class WaSession : TdSession
         lock (_store.Gate)
         {
             if (subject.Length > 0) c.Name = subject;
-            c.Description = description;
+            if (Has(g, "description")) c.Description = description;
         }
         _store.MarkChatsDirty();
         if (created) PublishChat(c);

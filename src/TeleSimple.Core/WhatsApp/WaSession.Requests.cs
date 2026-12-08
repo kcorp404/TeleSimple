@@ -394,6 +394,7 @@ public sealed partial class WaSession
             case TdApi.GetBasicGroupFullInfo b:
             {
                 var jid = _chatJids.GetValueOrDefault(-b.BasicGroupId) ?? throw NotFound("That group isn't available.");
+                if (!_groupParticipants.ContainsKey(jid)) await RefreshGroupAsync(jid).ConfigureAwait(false);
                 var c = _store.GetChat(jid);
                 var members = _groupParticipants.TryGetValue(jid, out var ps)
                     ? ps.Select(p => new TdApi.ChatMember
@@ -406,7 +407,6 @@ public sealed partial class WaSession
                     : [];
                 var full = new TdApi.BasicGroupFullInfo { Description = c?.Description ?? "", Members = members, BotCommands = [], CreatorUserId = 0 };
                 Publish(new TdApi.Update.UpdateBasicGroupFullInfo { BasicGroupId = b.BasicGroupId, BasicGroupFullInfo = full });
-                if (!_groupParticipants.ContainsKey(jid)) _ = RefreshGroupAsync(jid);
                 return full;
             }
             case TdApi.GetContacts:

@@ -290,7 +290,11 @@ public sealed class MainWindow : Window
     {
         switch (update)
         {
-            case TdApi.Update.UpdateNewMessage n when n.Message.ChatId == _chatId: _messages[n.Message.Id] = n.Message; RenderMessages(true); break;
+            case TdApi.Update.UpdateNewMessage n when n.Message.ChatId == _chatId:
+                _messages[n.Message.Id] = n.Message;
+                RenderMessages(true);
+                if (IsActive && !n.Message.IsOutgoing) _session?.ViewMessages(_chatId, [n.Message.Id], true);
+                break;
             case TdApi.Update.UpdateMessageSendSucceeded s when s.Message.ChatId == _chatId: _messages.Remove(s.OldMessageId); _messages[s.Message.Id] = s.Message; RenderMessages(false); break;
             case TdApi.Update.UpdateMessageSendFailed f when f.Message.ChatId == _chatId: _messages.Remove(f.OldMessageId); _messages[f.Message.Id] = f.Message; RenderMessages(false); break;
             case TdApi.Update.UpdateMessageInteractionInfo i when i.ChatId == _chatId && _messages.TryGetValue(i.MessageId, out var m): m.InteractionInfo = i.InteractionInfo; RenderMessages(false); break;

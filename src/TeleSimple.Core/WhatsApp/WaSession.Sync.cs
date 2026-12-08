@@ -13,8 +13,14 @@ public sealed partial class WaSession
     /// <summary>Refreshes settings from WhatsApp; first upgrade replays a server snapshot to repair the local mirror.</summary>
     public async Task ResyncChatStateAsync(bool forceSnapshot = false)
     {
-        if (_platform != Accounts.Platform.WhatsApp || _closing || !_bridge.IsRunning) return;
-        if (!await _stateSyncGate.WaitAsync(0).ConfigureAwait(false)) return;
+        if (_platform != Accounts.Platform.WhatsApp) return;
+        if (_closing || !_bridge.IsRunning)
+        {
+            if (forceSnapshot) throw new WaBridgeException("Connect to WhatsApp before refreshing chat settings.");
+            return;
+        }
+        if (forceSnapshot) await _stateSyncGate.WaitAsync().ConfigureAwait(false);
+        else if (!await _stateSyncGate.WaitAsync(0).ConfigureAwait(false)) return;
         try
         {
             var marker = Path.Combine(Paths.AccountDirectory(Slot), "chat-settings-v2.synced");
@@ -47,6 +53,8 @@ public sealed partial class WaSession
         Bool(e, "from_me") || (_myJid.Length > 0 && J(Str(e, "sender")) == _myJid) ? "me"
             : J(Str(e, "sender")) is { Length: > 0 } sender ? sender : jid;
 
+    private string CanonicalReactionSender(string sender) => sender == "me" || (_myJid.Length > 0 && J(sender) == _myJid) ? "me" : J(sender);
+
     private void ApplyReaction(string jid, string target, JsonElement e)
     {
         if (target.Length == 0) return;
@@ -65,9 +73,11 @@ public sealed partial class WaSession
                 return;
             }
             m.ReactionTimestamps ??= new(StringComparer.Ordinal);
-            if (m.ReactionTimestamps.GetValueOrDefault(who) > timestamp) return;
-            m.ReactionTimestamps[who] = timestamp;
             m.Reactions ??= new(StringComparer.Ordinal);
+            var aliases = m.ReactionTimestamps.Keys.Concat(m.Reactions.Keys).Where(k => CanonicalReactionSender(k) == who).Distinct().ToArray();
+            if (aliases.Any(k => m.ReactionTimestamps.GetValueOrDefault(k) > timestamp)) return;
+            foreach (var alias in aliases.Where(k => k != who)) { m.ReactionTimestamps.Remove(alias); m.Reactions.Remove(alias); }
+            m.ReactionTimestamps[who] = timestamp;
             var emoji = Str(e, "emoji");
             if (emoji.Length == 0) m.Reactions.Remove(who); else m.Reactions[who] = emoji;
             _store.Update(jid, m);

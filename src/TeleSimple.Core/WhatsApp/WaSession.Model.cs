@@ -317,7 +317,11 @@ public sealed partial class WaSession
     private TdApi.MessageInteractionInfo? InteractionOf(WaMessage m)
     {
         if (m.Reactions is not { Count: > 0 } r) return null;
-        var groups = r.Where(kv => kv.Value.Length > 0).GroupBy(kv => kv.Value).OrderByDescending(g => g.Count());
+        var canonical = r.Keys.Concat(m.ReactionTimestamps?.Keys ?? Enumerable.Empty<string>()).Distinct()
+            .Select(who => new { Sender = CanonicalReactionSender(who), Emoji = r.GetValueOrDefault(who, ""), Timestamp = m.ReactionTimestamps?.GetValueOrDefault(who) ?? 0 })
+            .GroupBy(x => x.Sender).Select(g => g.OrderByDescending(x => x.Timestamp).First()).Where(x => x.Emoji.Length > 0).ToList();
+        if (canonical.Count == 0) return null;
+        var groups = canonical.GroupBy(x => x.Emoji).OrderByDescending(g => g.Count());
         return new TdApi.MessageInteractionInfo
         {
             Reactions = new TdApi.MessageReactions
@@ -326,7 +330,7 @@ public sealed partial class WaSession
                 {
                     Type = new TdApi.ReactionType.ReactionTypeEmoji { Emoji = g.Key },
                     TotalCount = g.Count(),
-                    IsChosen = g.Any(kv => kv.Key == "me"),
+                    IsChosen = g.Any(x => x.Sender == "me"),
                     RecentSenderIds = [],
                 }).ToArray(),
                 PaidReactors = [],

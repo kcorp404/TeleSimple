@@ -8,7 +8,7 @@ version=0.9.0-beta.9
 out="$PWD/artifacts/macos"
 stage="$out/stage"
 app="$stage/TeleSimple.app"
-mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources/runtime" "$app/Contents/Frameworks"
 dotnet publish src/TeleSimple.Desktop/TeleSimple.Desktop.csproj \
   -c Release -r osx-arm64 --self-contained true -p:DebugType=none \
   -o "$app/Contents/MacOS"
@@ -25,13 +25,30 @@ for size in 16 32 128 256 512; do
 done
 iconutil -c icns "$iconset" -o "$app/Contents/Resources/TeleSimple.icns"
 plutil -lint "$app/Contents/Info.plist"
+# Apple's MacOS directory is for executables. Keep managed assemblies and data
+# in Resources, native libraries in Frameworks, and relative lookup links beside
+# the apphost so .NET can resolve its published files normally.
+for entry in "$app/Contents/MacOS/"*; do
+  name="$(basename "$entry")"
+  if [[ "$name" = *.dylib ]]; then
+    mv "$entry" "$app/Contents/Frameworks/$name"
+    ln -s "../Frameworks/$name" "$entry"
+  elif ! file "$entry" | grep -q 'Mach-O'; then
+    mv "$entry" "$app/Contents/Resources/runtime/$name"
+    ln -s "../Resources/runtime/$name" "$entry"
+  fi
+done
 # Ad-hoc signing makes the arm64 bundle runnable. Developer ID notarization is a
 # separate release step and requires the maintainer's Apple Developer credentials.
 while IFS= read -r -d '' binary; do
-  if file "$binary" | grep -q 'Mach-O'; then
+  codesign --force --sign - "$binary"
+done < <(find "$app/Contents/Frameworks" -type f -print0)
+while IFS= read -r -d '' binary; do
+  if [[ "$(basename "$binary")" != TeleSimple.Desktop ]] && file "$binary" | grep -q 'Mach-O'; then
     codesign --force --sign - --options runtime --entitlements build/macos/entitlements.plist "$binary"
   fi
 done < <(find "$app/Contents/MacOS" -type f -print0)
+codesign --force --sign - --options runtime --entitlements build/macos/entitlements.plist "$app/Contents/MacOS/TeleSimple.Desktop"
 codesign --force --sign - --options runtime --entitlements build/macos/entitlements.plist "$app"
 codesign --verify --deep --strict --verbose=2 "$app"
 ln -sfn /Applications "$stage/Applications"
@@ -39,5 +56,5 @@ cp docs/MACOS.md "$stage/Read Me.md"
 dmg="$out/TeleSimple-$version-macos-arm64.dmg"
 hdiutil create -volname TeleSimple -srcfolder "$stage" -ov -format UDZO "$dmg"
 hdiutil verify "$dmg"
-shasum -a 256 "$dmg" > "$dmg.sha256"
+(cd "$out" && shasum -a 256 "$(basename "$dmg")" > "$(basename "$dmg").sha256")
 echo "Built $dmg"

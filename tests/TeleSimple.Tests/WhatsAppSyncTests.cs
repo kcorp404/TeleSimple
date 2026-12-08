@@ -112,18 +112,126 @@ public sealed class WhatsAppSyncTests : IAsyncLifetime
         Assert.Equal(emoji, Assert.IsType<TdApi.ReactionType.ReactionTypeEmoji>(reaction.Type).Emoji);
     }
 
+    [Fact]
+    public void Already_persisted_duplicate_photos_are_repaired_on_reload()
+    {
+        var dir = Path.Combine(_dir, "old-duplicates");
+        long localId;
+        using (var store = new WaStore(dir))
+        {
+            var local = store.Add(Jid, new WaMessage { Ts = 100, Kind = "image", FromMe = true, LocalPath = "photo.jpg" }, out _);
+            localId = local.Id;
+            store.Add(Jid, new WaMessage { Ts = 101, Kind = "image", FromMe = true, WaId = "photo", Reactions = new() { ["friend"] = "❤️" } }, out _);
+            // Reproduce an old build assigning the server id after the echo was persisted.
+            local.WaId = "photo";
+            store.Update(Jid, local);
+        }
+        using (var reloaded = new WaStore(dir))
+        {
+            var message = Assert.Single(reloaded.All(Jid));
+            Assert.Equal(localId, message.Id);
+            Assert.Equal("photo.jpg", message.LocalPath);
+            Assert.Equal("❤️", message.Reactions!["friend"]);
+        }
+        using var again = new WaStore(dir);
+        Assert.Single(again.All(Jid));
+    }
+
+    [Fact]
+    public void Alias_merge_preserves_the_newer_authoritative_unmute()
+    {
+        const string lid = "123@lid", pn = "123@s.whatsapp.net";
+        Emit(new { t = "mute", jid = pn, muted = true, until = -1, timestamp_ms = 100L });
+        Emit(new { t = "mute", jid = lid, muted = false, timestamp_ms = 200L });
+        Emit(new { t = "lid_map", maps = new[] { new { lid, pn } } });
+        Assert.Equal(0, _session.Cache.GetChat(WaSession.ChatIdOf(pn))!.NotificationSettings.MuteFor);
+    }
+
+    [Fact]
+    public async Task Sent_photo_echo_with_reaction_is_one_message_through_the_session()
+    {
+        History();
+        var path = Path.Combine(_dir, "photo.png");
+        await File.WriteAllBytesAsync(path, Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a3yQAAAAASUVORK5CYII="));
+        var acknowledged = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _session.UpdateApplied += u => { if (u is TdApi.Update.UpdateMessageSendSucceeded) acknowledged.TrySetResult(); };
+        _bridge.OnCall = (cmd, _) =>
+        {
+            if (cmd == "send_media")
+            {
+                Emit(new { t = "msg", chat = Jid, id = "photo", kind = "image", from_me = true, ts = DateTimeOffset.UtcNow.ToUnixTimeSeconds() });
+                Emit(new { t = "msg", chat = Jid, kind = "reaction", target = "photo", sender = "9@s.whatsapp.net", emoji = "❤️", timestamp_ms = 200L });
+                return Task.FromResult(JsonSerializer.SerializeToElement(new { message_id = "photo" }));
+            }
+            return Task.FromResult(JsonSerializer.SerializeToElement(new { }));
+        };
+        await _session.SendFilesAsync(ChatId, [new TeleSimple.Core.Telegram.OutgoingAttachment(path)], null, false);
+        await acknowledged.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        var message = Assert.Single(await _session.GetHistoryAsync(ChatId, 0, 0, 50));
+        Assert.IsType<TdApi.MessageContent.MessagePhoto>(message.Content);
+        AssertReaction(message, "❤️");
+    }
+
+    [Fact]
+    public async Task Lightweight_group_list_preserves_cached_members_and_description()
+    {
+        _bridge.OnCall = (cmd, _) => Task.FromResult(cmd switch
+        {
+            "group_info" => JsonSerializer.SerializeToElement(new { jid = Jid, subject = "Test", description = "Keep this", participants = new[] { new { jid = "9@s.whatsapp.net", admin = true } } }),
+            "groups" => JsonSerializer.SerializeToElement(new { groups = new[] { new { jid = Jid, subject = "Updated", participant_count = 1 } } }),
+            _ => JsonSerializer.SerializeToElement(new { }),
+        });
+        History();
+        var before = await _session.SendAsync(new TdApi.GetBasicGroupFullInfo { BasicGroupId = WaSession.IdOf(Jid) });
+        Assert.Single(before.Members);
+        Emit(new { t = "connected", me = "1@s.whatsapp.net", name = "Me" });
+        var after = await _session.SendAsync(new TdApi.GetBasicGroupFullInfo { BasicGroupId = WaSession.IdOf(Jid) });
+        Assert.Single(after.Members);
+        Assert.Equal("Keep this", after.Description);
+        Assert.Equal("Updated", _session.Cache.GetChat(ChatId)!.Title);
+    }
+
+    [Fact]
+    public async Task One_person_reacting_via_lid_then_phone_is_counted_once()
+    {
+        const string lid = "456@lid", pn = "456@s.whatsapp.net";
+        History([Photo("photo")]);
+        Emit(new { t = "msg", chat = Jid, kind = "reaction", target = "photo", sender = lid, emoji = "❤️", timestamp_ms = 100L });
+        Emit(new { t = "lid_map", maps = new[] { new { lid, pn } } });
+        Emit(new { t = "msg", chat = Jid, kind = "reaction", target = "photo", sender = pn, emoji = "👍", timestamp_ms = 200L });
+        AssertReaction((await _session.GetHistoryAsync(ChatId, 0, 0, 50)).Single(), "👍");
+        Emit(new { t = "msg", chat = Jid, kind = "reaction", target = "photo", sender = lid, emoji = "", timestamp_ms = 300L });
+        Assert.Null((await _session.GetHistoryAsync(ChatId, 0, 0, 50)).Single().InteractionInfo);
+    }
+
+    [Fact]
+    public void Alias_merge_keeps_reactions_on_an_already_stored_photo()
+    {
+        using var store = new WaStore(Path.Combine(_dir, "alias-photo"));
+        const string lid = "456@lid", pn = "456@s.whatsapp.net";
+        store.GetOrAddChat(lid, out _);
+        store.GetOrAddChat(pn, out _);
+        store.Add(pn, new WaMessage { WaId = "photo", Ts = 100, Kind = "image", LocalPath = "photo.jpg" }, out _);
+        store.Add(lid, new WaMessage { WaId = "photo", Ts = 100, Kind = "image", Reactions = new() { ["friend"] = "❤️" } }, out _);
+        store.Merge(lid, pn);
+        var photo = Assert.Single(store.All(pn));
+        Assert.Equal("photo.jpg", photo.LocalPath);
+        Assert.Equal("❤️", photo.Reactions!["friend"]);
+    }
+
     private sealed class FakeBridge : IMessengerBridge
     {
         public event Action<JsonElement>? EventReceived;
         public event Action<bool>? Exited;
         public bool IsRunning { get; private set; }
+        public Func<string, JsonObject?, Task<JsonElement>>? OnCall;
         public void Start(string path, string? language = null) => IsRunning = true;
         public void Emit(object value)
         {
             using var doc = JsonDocument.Parse(JsonSerializer.Serialize(value));
             EventReceived?.Invoke(doc.RootElement.Clone());
         }
-        public Task<JsonElement> CallAsync(string cmd, JsonObject? args = null, TimeSpan? timeout = null) => Task.FromResult(JsonSerializer.SerializeToElement(new { }));
+        public Task<JsonElement> CallAsync(string cmd, JsonObject? args = null, TimeSpan? timeout = null) => OnCall?.Invoke(cmd, args) ?? Task.FromResult(JsonSerializer.SerializeToElement(new { }));
         public void Post(string cmd, JsonObject? args = null) { }
         public Task StopAsync(TimeSpan timeout) { IsRunning = false; Exited?.Invoke(true); return Task.CompletedTask; }
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;

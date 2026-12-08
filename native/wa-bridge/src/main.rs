@@ -918,11 +918,10 @@ async fn run_command(client: Arc<Client>, cmd: Value) -> anyhow::Result<Value> {
         }
         "groups" => {
             let map = client.groups().list_participating().await.map_err(|e| anyhow::anyhow!("{e}"))?;
-            let mut list = Vec::new();
-            for group in map {
-                let metadata = client.groups().fetch_metadata(&group.id).await?;
-                list.push(group_json(&metadata));
-            }
+            let list: Vec<Value> = map.iter().map(|group| json!({
+                "jid": jid_str(&group.id), "subject": group.subject,
+                "participant_count": group.participant_count,
+            })).collect();
             Ok(json!({"groups": list}))
         }
         "group_info" => {

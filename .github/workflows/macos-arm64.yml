@@ -2,7 +2,7 @@ name: macOS DMG
 
 on:
   push:
-    branches: [main, 'codex/**']
+    branches: [main]
     tags: ['v*']
   pull_request:
   workflow_dispatch:
@@ -33,13 +33,14 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: native/wa-bridge
+          cache-on-failure: true
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
-      - name: Test bridge and macOS browser identity
-        run: cargo test --locked --manifest-path native/wa-bridge/Cargo.toml
       - name: Build native WhatsApp bridge
         run: cargo build --release --locked --manifest-path native/wa-bridge/Cargo.toml --target aarch64-apple-darwin
+      - name: Test bridge and macOS browser identity
+        run: cargo test --release --locked --manifest-path native/wa-bridge/Cargo.toml --target aarch64-apple-darwin
       - name: Test messaging core with macOS TDLib
         run: dotnet test tests/TeleSimple.Tests -c Release --logger 'trx;LogFileName=results.trx' --results-directory test-results
       - name: Build, sign and verify DMG
