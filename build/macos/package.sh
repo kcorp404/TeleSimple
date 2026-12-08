@@ -32,9 +32,8 @@ for library in "$app/Contents/MacOS/"*.dylib; do
       */libcrypto.3.dylib) install_name_tool -change "$dependency" @loader_path/libcrypto.3.dylib "$library" ;;
     esac
   done < <(otool -L "$library" | tail -n +2 | awk '{print $1}')
+  install_name_tool -id "@rpath/$(basename "$library")" "$library"
 done
-install_name_tool -id @rpath/libssl.3.dylib "$app/Contents/MacOS/libssl.3.dylib"
-install_name_tool -id @rpath/libcrypto.3.dylib "$app/Contents/MacOS/libcrypto.3.dylib"
 if otool -L "$app/Contents/MacOS/"*.dylib | grep -E '/opt/homebrew/|/usr/local/'; then
   echo 'A native library still depends on a developer-machine installation.' >&2
   exit 1

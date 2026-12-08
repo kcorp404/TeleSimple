@@ -30,7 +30,13 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-apple-darwin
+      - uses: actions/cache/restore@v4
+        id: native_cache
+        with:
+          path: native/wa-bridge/target/aarch64-apple-darwin/release/telesimple-wa
+          key: wa-bridge-macos-arm64-v1-${{ hashFiles('native/wa-bridge/Cargo.lock', 'native/wa-bridge/Cargo.toml', 'native/wa-bridge/src/**/*.rs') }}
       - uses: Swatinem/rust-cache@v2
+        if: steps.native_cache.outputs.cache-hit != 'true'
         with:
           workspaces: native/wa-bridge
           cache-on-failure: true
@@ -38,9 +44,16 @@ jobs:
         with:
           dotnet-version: 10.0.x
       - name: Build native WhatsApp bridge
+        if: steps.native_cache.outputs.cache-hit != 'true'
         run: cargo build --release --locked --manifest-path native/wa-bridge/Cargo.toml --target aarch64-apple-darwin
       - name: Test bridge and macOS browser identity
+        if: steps.native_cache.outputs.cache-hit != 'true'
         run: cargo test --release --locked --manifest-path native/wa-bridge/Cargo.toml --target aarch64-apple-darwin
+      - uses: actions/cache/save@v4
+        if: steps.native_cache.outputs.cache-hit != 'true'
+        with:
+          path: native/wa-bridge/target/aarch64-apple-darwin/release/telesimple-wa
+          key: ${{ steps.native_cache.outputs.cache-primary-key }}
       - name: Test messaging core with macOS TDLib
         run: dotnet test tests/TeleSimple.Tests -c Release --logger 'trx;LogFileName=results.trx' --results-directory test-results
       - name: Build, sign and verify DMG
