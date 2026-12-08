@@ -18,6 +18,27 @@ cp native/wa-bridge/target/aarch64-apple-darwin/release/telesimple-wa "$app/Cont
 chmod +x "$app/Contents/MacOS/TeleSimple.Desktop" "$app/Contents/MacOS/telesimple-wa"
 cp build/macos/Info.plist "$app/Contents/Info.plist"
 cp LICENSE LICENSE-NOTICE.txt "$app/Contents/Resources/"
+# tdlib.native.osx-arm64 links OpenSSL at Homebrew's absolute install path.
+# Bundle its ABI-compatible libraries and rewrite those dependencies before signing.
+ssl_prefix="$(brew --prefix openssl@3)"
+cp -L "$ssl_prefix/lib/libssl.3.dylib" "$ssl_prefix/lib/libcrypto.3.dylib" "$app/Contents/MacOS/"
+ssl_license="$(find -L "$ssl_prefix" -type f \( -name LICENSE.txt -o -name LICENSE \) -print -quit)"
+test -n "$ssl_license"
+cp "$ssl_license" "$app/Contents/Resources/OpenSSL-LICENSE.txt"
+for library in "$app/Contents/MacOS/"*.dylib; do
+  while IFS= read -r dependency; do
+    case "$dependency" in
+      */libssl.3.dylib) install_name_tool -change "$dependency" @loader_path/libssl.3.dylib "$library" ;;
+      */libcrypto.3.dylib) install_name_tool -change "$dependency" @loader_path/libcrypto.3.dylib "$library" ;;
+    esac
+  done < <(otool -L "$library" | tail -n +2 | awk '{print $1}')
+done
+install_name_tool -id @rpath/libssl.3.dylib "$app/Contents/MacOS/libssl.3.dylib"
+install_name_tool -id @rpath/libcrypto.3.dylib "$app/Contents/MacOS/libcrypto.3.dylib"
+if otool -L "$app/Contents/MacOS/"*.dylib | grep -E '/opt/homebrew/|/usr/local/'; then
+  echo 'A native library still depends on a developer-machine installation.' >&2
+  exit 1
+fi
 iconset="$out/TeleSimple.iconset"
 mkdir -p "$iconset"
 for size in 16 32 128 256 512; do

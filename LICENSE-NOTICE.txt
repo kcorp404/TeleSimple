@@ -72,5 +72,7 @@ Downloaded at runtime (not included in TeleSimple's installer or repository), on
 
 - Avalonia UI (macOS desktop preview) — MIT — https://github.com/AvaloniaUI/Avalonia
   Copyright (c) AvaloniaUI contributors. Distributed under the MIT licence.
+- OpenSSL 3 (bundled in the macOS app for TDLib) — Apache-2.0 — https://openssl-library.org/
+  Its licence is included in TeleSimple.app/Contents/Resources/OpenSSL-LICENSE.txt.
 
 TeleSimple's own source code is licensed under the MIT License (see LICENSE).

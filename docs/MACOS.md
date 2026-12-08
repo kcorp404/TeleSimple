@@ -1,9 +1,9 @@
 # TeleSimple for macOS — beta preview
 
-Requires an Apple-silicon Mac (M1 or later) with macOS 14 or newer. Download
+Requires an Apple-silicon Mac (M1 or later) with macOS 15 or newer (the bundled TDLib's minimum). Download
 `TeleSimple-0.9.0-beta.9-macos-arm64.dmg` from the **TeleSimple-macos-arm64** artifact
 on a successful **macOS DMG** GitHub Actions run. Open the disk image and drag
-TeleSimple into Applications. The app is self-contained; .NET and Rust are not required.
+TeleSimple into Applications. The app is self-contained; .NET, Rust and Homebrew are not required.
 
 This build has an ad-hoc signature, not an Apple Developer ID signature or notarization.
 On first launch macOS may block it; open System Settings → Privacy & Security and use
@@ -41,7 +41,7 @@ Sessions and keys are never included in the DMG or uploaded by the workflow.
 
 ## Build locally
 
-On an Apple-silicon Mac with .NET 10 and a stable Rust toolchain (Rust 1.95+):
+On an Apple-silicon Mac with macOS 15+, .NET 10, Homebrew's `openssl@3` and a stable Rust toolchain (Rust 1.95+):
 
 ```sh
 cargo test --locked --manifest-path native/wa-bridge/Cargo.toml

@@ -9,7 +9,7 @@
   <key>CFBundleExecutable</key><string>TeleSimple.Desktop</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleIconFile</key><string>TeleSimple.icns</string>
-  <key>LSMinimumSystemVersion</key><string>14.0</string>
+  <key>LSMinimumSystemVersion</key><string>15.0</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSPrincipalClass</key><string>NSApplication</string>
   <key>NSHumanReadableCopyright</key><string>TeleSimple contributors. Unofficial client; not affiliated with Telegram or WhatsApp.</string>
