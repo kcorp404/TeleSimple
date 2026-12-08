@@ -7,6 +7,8 @@ test "$(uname -m)" = arm64
 version=0.9.0-beta.9
 out="$PWD/artifacts/macos"
 stage="$out/stage"
+[[ "$stage" = "$PWD/artifacts/macos/stage" ]] || exit 1
+if [[ -d "$stage" ]]; then rm -rf -- "$stage"; fi
 app="$stage/TeleSimple.app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources/runtime" "$app/Contents/Frameworks"
 dotnet publish src/TeleSimple.Desktop/TeleSimple.Desktop.csproj \
