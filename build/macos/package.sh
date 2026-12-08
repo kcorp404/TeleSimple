@@ -35,9 +35,14 @@ for entry in "$app/Contents/MacOS/"*; do
   if [[ "$name" = *.dylib ]]; then
     mv "$entry" "$app/Contents/Frameworks/$name"
     ln -s "../Frameworks/$name" "$entry"
+    ln -s "../../Frameworks/$name" "$app/Contents/Resources/runtime/$name"
   elif ! file "$entry" | grep -q 'Mach-O'; then
     mv "$entry" "$app/Contents/Resources/runtime/$name"
     ln -s "../Resources/runtime/$name" "$entry"
+  else
+    # The host resolves the managed entry assembly's real path. Keep both its
+    # runtime/native-library lookup and AppContext.BaseDirectory helper lookup valid.
+    ln -s "../../MacOS/$name" "$app/Contents/Resources/runtime/$name"
   fi
 done
 # Ad-hoc signing makes the arm64 bundle runnable. Developer ID notarization is a

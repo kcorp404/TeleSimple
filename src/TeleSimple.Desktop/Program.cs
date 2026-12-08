@@ -27,6 +27,11 @@ public sealed class DesktopApp : Application
 
     public override void OnFrameworkInitializationCompleted()
     {
+        if (Program.SmokeTest && OperatingSystem.IsMacOS())
+        {
+            TeleSimple.Core.Telegram.TdSession.ConfigureNativeLogging(new TeleSimple.Core.Storage.AppPaths());
+            if (WaBridge.FindExecutable() == null) throw new FileNotFoundException("The packaged WhatsApp helper is missing.");
+        }
         WaSession.ImageProbe = path =>
         {
             using var image = SKBitmap.Decode(path);
