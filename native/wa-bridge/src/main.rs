@@ -5,6 +5,9 @@
 //! Logs go to stderr. Message bodies are only ever written to stdout (to TeleSimple),
 //! never to logs.
 
+#[cfg(test)]
+mod tests;
+
 use std::str::FromStr;
 use std::sync::Arc;
 
@@ -13,16 +16,20 @@ use base64::engine::general_purpose::STANDARD as B64;
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::sync::{OnceCell, mpsc};
-use waproto::buffa::Message as _;
+use waproto::protobuf::Message as _;
 use wacore::download::Downloadable;
 use whatsapp_rust::pair_code::PairCodeOptions;
 use whatsapp_rust::prelude::*;
-use whatsapp_rust::send::RevokeType;
+use whatsapp_rust::wacore_binary::JidExt;
+use whatsapp_rust::{MessageId, MessageRef, MessageSecret};
+use whatsapp_rust::send::EditRequest;
+use whatsapp_rust::features::{AppStateResyncMode, PollRef, ProfilePictureRequest, ProfilePictureTarget, ProfilePictureType, ProfilePictureLookup};
+use wacore::appstate::patch_decode::WAPatchName;
 use whatsapp_rust::upload::UploadOptions;
 use wacore::download::MediaType;
 use wacore::store::DevicePropsOverride;
 use wacore::types::call::CallAction;
-use whatsapp_rust::features::{GroupCreateOptions, GroupParticipantOptions, GroupSubject, MediaRetryResult, MediaReuploadRequest, PollVoteCiphertext, message_key, message_range};
+use whatsapp_rust::features::{GroupCreateOptions, GroupParticipantOptions, GroupSubject, MediaRetryResult, MediaReuploadRequest, PollVoteCiphertext, message_range};
 
 type Out = mpsc::UnboundedSender<String>;
 
@@ -35,7 +42,16 @@ fn chrome_major() -> u64 {
 }
 
 fn chrome_user_agent() -> String {
-    format!("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/{}.0.0.0 Safari/537.36", chrome_major())
+    let platform = if cfg!(target_os = "macos") { "Macintosh; Intel Mac OS X 10_15_7" }
+        else if cfg!(target_os = "windows") { "Windows NT 10.0; Win64; x64" }
+        else { "X11; Linux x86_64" };
+    format!("Mozilla/5.0 ({platform}) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/{}.0.0.0 Safari/537.36", chrome_major())
+}
+
+fn browser_os() -> &'static str {
+    if cfg!(target_os = "macos") { "Mac OS" }
+    else if cfg!(target_os = "windows") { "Windows" }
+    else { "Linux" }
 }
 
 static HTTP: std::sync::OnceLock<ureq::Agent> = std::sync::OnceLock::new();
@@ -62,7 +78,7 @@ struct BrowserTransport {
 impl wacore::net::TransportFactory for BrowserTransport {
     async fn create_transport(
         &self,
-    ) -> Result<(Arc<dyn wacore::net::Transport>, async_channel::Receiver<wacore::net::TransportEvent>), anyhow::Error> {
+    ) -> Result<(Arc<dyn wacore::net::Transport>, async_channel::Receiver<wacore::net::TransportEvent>), Box<dyn std::error::Error + Send + Sync>> {
         let uri: http::Uri = wacore::net::WHATSAPP_WEB_WS_URL.parse()?;
         let connector = whatsapp_rust_tokio_transport::default_tls_connector();
         let mut builder = tokio_websockets::ClientBuilder::from_uri(uri).connector(&connector);
@@ -96,7 +112,7 @@ fn range_of(cmd: &Value, chat: &Jid) -> Option<whatsapp_rust::features::SyncActi
     let from_me = cmd.get("last_from_me").and_then(|x| x.as_bool()).unwrap_or(false);
     let participant = cmd.get("last_sender").and_then(|x| x.as_str()).filter(|x| !x.is_empty() && chat.to_string().ends_with("@g.us"))
         .and_then(|x| Jid::from_str(x).ok());
-    let key = message_key(id, chat, from_me, participant.as_ref());
+    let key = MessageRef::new(chat, MessageId::new(id).ok()?, participant.as_ref(), from_me).ok()?;
     Some(message_range(ts, None, vec![(key, ts)]))
 }
 
@@ -152,6 +168,7 @@ fn message_json(chat: &str, id: &str, sender: &str, from_me: bool, ts: i64, push
         o.insert("kind".into(), json!("reaction"));
         o.insert("target".into(), json!(target));
         o.insert("emoji".into(), json!(r.text.clone().unwrap_or_default()));
+        o.insert("timestamp_ms".into(), json!(r.sender_timestamp_ms.unwrap_or(ts.saturating_mul(1000))));
         return Some(v);
     }
 
@@ -355,8 +372,15 @@ fn emit_history(out: &Out, hs: &wa::HistorySync) {
             let Some(body) = w.message.as_option() else { continue };
             let from_me = key.from_me.unwrap_or(false);
             let sender = w.participant.clone().or(key.participant.clone()).unwrap_or_else(|| if from_me { String::new() } else { c.id.clone() });
-            if let Some(m) = message_json(&c.id, key.id.as_deref().unwrap_or(""), &sender, from_me,
+            if let Some(mut m) = message_json(&c.id, key.id.as_deref().unwrap_or(""), &sender, from_me,
                 w.message_timestamp.unwrap_or(0) as i64, w.push_name.as_deref().unwrap_or(""), body) {
+                let reactions: Vec<Value> = w.reactions.iter().filter_map(|r| {
+                    let key = r.key.as_option()?;
+                    Some(json!({"from_me": key.from_me.unwrap_or(false),
+                        "sender": key.participant.as_deref().or(key.remote_jid.as_deref()).unwrap_or(""),
+                        "emoji": r.text.as_deref().unwrap_or(""), "timestamp_ms": r.sender_timestamp_ms.unwrap_or(0)}))
+                }).collect();
+                if !reactions.is_empty() { m["reactions"] = json!(reactions); }
                 messages.push(m);
             }
         }
@@ -405,7 +429,7 @@ async fn handle_event(event: Arc<Event>, client: Arc<Client>, out: Out, connecte
                 let chat = jid_str(&info.source.chat);
                 let sender = jid_str(&info.source.sender);
                 if let Some(v) = message_json(&chat, info.id.as_str(), &sender, info.source.is_from_me,
-                    info.timestamp.timestamp(), info.push_name.as_str(), &m.message) {
+                    info.timestamp.as_secs(), info.push_name.as_str(), &m.message) {
                     let mut v = v;
                     v.as_object_mut().unwrap().insert("t".into(), json!("msg"));
                     emit(&out, v);
@@ -421,12 +445,11 @@ async fn handle_event(event: Arc<Event>, client: Arc<Client>, out: Out, connecte
         Event::ChatPresence(p) => emit(&out, json!({"t": "typing", "chat": jid_str(&p.source.chat), "sender": jid_str(&p.source.sender),
             "state": format!("{:?}", p.state).to_lowercase()})),
         Event::Presence(p) => emit(&out, json!({"t": "presence", "jid": jid_str(&p.from),
-            "status": if p.unavailable { "unavailable" } else { "available" }, "last_seen": p.last_seen.map(|d| d.timestamp())})),
-        Event::PushNameUpdate(p) => emit(&out, json!({"t": "pushnames", "names": [{"jid": jid_str(&p.jid), "name": p.new_push_name}]})),
+            "status": if p.status == wacore::types::presence::PresenceStatus::Unavailable { "unavailable" } else { "available" }, "last_seen": p.last_seen.map(|d| d.as_secs())})),
         Event::SelfPushNameUpdated(p) => emit(&out, json!({"t": "self_name", "name": p.new_name})),
         Event::PinUpdate(p) => emit(&out, json!({"t": "pin", "jid": jid_str(&p.jid), "pinned": p.action.pinned.unwrap_or(false)})),
         Event::MuteUpdate(p) => emit(&out, json!({"t": "mute", "jid": jid_str(&p.jid), "muted": p.action.muted.unwrap_or(false),
-            "until": p.action.mute_end_timestamp.unwrap_or(0)})),
+            "until": p.action.mute_end_timestamp.unwrap_or(0), "timestamp_ms": p.timestamp.as_millis()})),
         Event::ArchiveUpdate(p) => emit(&out, json!({"t": "archive", "jid": jid_str(&p.jid), "archived": p.action.archived.unwrap_or(false)})),
         Event::MarkChatAsReadUpdate(p) => emit(&out, json!({"t": "chat_read", "jid": jid_str(&p.jid), "read": p.action.read.unwrap_or(true)})),
         Event::DeleteChatUpdate(p) => emit(&out, json!({"t": "chat_deleted", "jid": jid_str(&p.jid)})),
@@ -441,7 +464,7 @@ async fn handle_event(event: Arc<Event>, client: Arc<Client>, out: Out, connecte
         Event::ContactNumberChanged(c) => emit(&out, json!({"t": "number_changed", "old": jid_str(&c.old_jid), "new": jid_str(&c.new_jid)})),
         Event::IncomingCall(c) => {
             let from = jid_str(&c.from);
-            let ts = c.timestamp.timestamp();
+            let ts = c.timestamp.map(|t| t.as_secs()).unwrap_or(0);
             match &c.action {
                 CallAction::Offer { call_id, is_video, group_jid, .. } => emit(&out, json!({"t": "call", "kind": "offer", "from": from,
                     "call_id": call_id, "video": is_video, "group": group_jid.as_ref().map(jid_str), "ts": ts, "offline": c.offline})),
@@ -451,8 +474,8 @@ async fn handle_event(event: Arc<Event>, client: Arc<Client>, out: Out, connecte
                 _ => {}
             }
         }
-        Event::MissedCall(c) => emit(&out, json!({"t": "call", "kind": "missed", "from": jid_str(&c.from), "call_id": c.call_id, "ts": c.timestamp.timestamp()})),
-        Event::CallEndedElsewhere(c) => emit(&out, json!({"t": "call", "kind": "elsewhere", "from": jid_str(&c.from), "call_id": c.call_id, "ts": c.timestamp.timestamp()})),
+        Event::MissedCall(c) => emit(&out, json!({"t": "call", "kind": "missed", "from": jid_str(&c.from), "call_id": c.call_id, "ts": c.timestamp.as_secs()})),
+        Event::CallEndedElsewhere(c) => emit(&out, json!({"t": "call", "kind": "elsewhere", "from": jid_str(&c.from), "call_id": c.call_id, "ts": c.timestamp.as_secs()})),
         Event::HistorySync(lazy) => {
             if let Some(hs) = lazy.get() {
                 emit_history(&out, hs);
@@ -523,7 +546,7 @@ fn set_direct_path(msg: &mut wa::Message, dp: String) {
 async fn download_to(client: &Arc<Client>, msg: &wa::Message, path: &str) -> anyhow::Result<u64> {
     let d = downloadable_of(msg)?;
     let file = std::fs::OpenOptions::new().create(true).read(true).write(true).truncate(true).open(path)?;
-    let file = client.download_to_writer(d, file).await?;
+    let file = client.download_to_writer(d, file, Default::default()).await?;
     Ok(file.metadata()?.len())
 }
 
@@ -535,6 +558,12 @@ fn looks_expired(e: &anyhow::Error) -> bool {
 async fn run_command(client: Arc<Client>, cmd: Value) -> anyhow::Result<Value> {
     let name = s(&cmd, "cmd");
     match name {
+        "sync_chat_state" => {
+            let mode = if cmd.get("snapshot").and_then(Value::as_bool).unwrap_or(false) { AppStateResyncMode::Snapshot } else { AppStateResyncMode::Incremental };
+            let report = client.resync_app_state([WAPatchName::RegularHigh], mode).await?;
+            if !report.all_synced() { anyhow::bail!("Chat settings sync is incomplete; check your connection and try again."); }
+            Ok(json!({}))
+        }
         "pair_phone" => {
             let code = client.pair_with_code(PairCodeOptions { phone_number: s(&cmd, "phone").to_string(), ..Default::default() })
                 .await.map_err(|e| anyhow::anyhow!("{e:?}"))?;
@@ -548,7 +577,8 @@ async fn run_command(client: Arc<Client>, cmd: Value) -> anyhow::Result<Value> {
             let msg = if ctx.is_none() && link.is_empty() {
                 wa::Message::text(text)
             } else {
-                let mut ext = wa::message::ExtendedTextMessage { text: Some(text), ..Default::default() };
+                let mut ext = wa::message::ExtendedTextMessage::default();
+                ext.text = Some(text);
                 if let Some(ctx) = ctx { ext.context_info = MessageField::some(ctx); }
                 if !link.is_empty() {
                     // Link preview built on this PC, like WhatsApp Web does.
@@ -560,20 +590,20 @@ async fn run_command(client: Arc<Client>, cmd: Value) -> anyhow::Result<Value> {
                     let thumb = b64(&cmd, "link_thumb");
                     if !thumb.is_empty() { ext.jpeg_thumbnail = Some(thumb); }
                 }
-                wa::Message { extended_text_message: MessageField::some(ext), ..Default::default() }
+                { let mut msg = wa::Message::default(); msg.extended_text_message = MessageField::some(ext); msg }
             };
             let r = client.send_message(chat, msg).await.map_err(|e| anyhow::anyhow!("{e:?}"))?;
-            Ok(json!({"message_id": r.message_id}))
+            Ok(json!({"message_id": r.message_id.as_str()}))
         }
         "edit" => {
             let chat = parse_jid(s(&cmd, "chat"))?;
-            let id = client.edit_message(chat, s(&cmd, "target").to_string(), wa::Message::text(s(&cmd, "text").to_string()))
+            let id = client.edit_message(EditRequest::new(MessageRef::new(&chat, MessageId::new(s(&cmd, "target"))?, None, true)?, wa::Message::text(s(&cmd, "text").to_string())))
                 .await.map_err(|e| anyhow::anyhow!("{e:?}"))?;
-            Ok(json!({"message_id": id}))
+            Ok(json!({"message_id": id.message_id.as_str()}))
         }
         "revoke" => {
             let chat = parse_jid(s(&cmd, "chat"))?;
-            client.revoke_message(chat, s(&cmd, "target").to_string(), RevokeType::Sender).await.map_err(|e| anyhow::anyhow!("{e:?}"))?;
+            client.revoke_message(&MessageRef::new(&chat, MessageId::new(s(&cmd, "target"))?, None, true)?).await.map_err(|e| anyhow::anyhow!("{e:?}"))?;
             Ok(json!({}))
         }
         "react" => {
@@ -585,7 +615,7 @@ async fn run_command(client: Arc<Client>, cmd: Value) -> anyhow::Result<Value> {
             key.from_me = Some(cmd.get("from_me").and_then(|b| b.as_bool()).unwrap_or(false));
             let p = s(&cmd, "sender");
             if !p.is_empty() && chat_s.ends_with("@g.us") { key.participant = Some(p.to_string()); }
-            client.send_reaction(chat, key, s(&cmd, "emoji")).await.map_err(|e| anyhow::anyhow!("{e:?}"))?;
+            client.send_reaction_raw(&chat, key, s(&cmd, "emoji")).await.map_err(|e| anyhow::anyhow!("{e:?}"))?;
             Ok(json!({}))
         }
         "mark_read" => {
@@ -619,7 +649,10 @@ async fn run_command(client: Arc<Client>, cmd: Value) -> anyhow::Result<Value> {
             Ok(json!({}))
         }
         "set_name" => {
-            client.profile().set_push_name(s(&cmd, "name")).await.map_err(|e| anyhow::anyhow!("{e:?}"))?;
+            let outcome = client.profile().set_push_name(s(&cmd, "name")).await.map_err(|e| anyhow::anyhow!("{e:?}"))?;
+            if matches!(outcome, whatsapp_rust::features::PushNameOutcome::SyncPending { .. }) {
+                anyhow::bail!("Your name was updated locally but WhatsApp settings sync is pending. Try again after reconnecting.");
+            }
             Ok(json!({}))
         }
         "set_about" => {
@@ -655,14 +688,11 @@ async fn run_command(client: Arc<Client>, cmd: Value) -> anyhow::Result<Value> {
                     let participant = match s(&cmd, "sender") { "" => None, x => Some(parse_jid(x)?) };
                     let key = media_key_of(&msg).ok_or_else(|| anyhow::anyhow!("This media has no key."))?;
                     let req = MediaReuploadRequest {
-                        msg_id: s(&cmd, "msg_id"),
-                        chat_jid: &chat,
-                        media_key: &key,
-                        is_from_me: cmd.get("from_me").and_then(|b| b.as_bool()).unwrap_or(false),
-                        participant: participant.as_ref(),
+                        target: MessageRef::new(&chat, MessageId::new(s(&cmd, "msg_id"))?, participant.as_ref(), cmd.get("from_me").and_then(|b| b.as_bool()).unwrap_or(false))?,
+                        media_key: key.as_slice().try_into().map_err(|_| anyhow::anyhow!("Invalid media key length"))?,
                     };
                     match client.media_reupload().request(&req).await.map_err(|e| anyhow::anyhow!("{e}"))? {
-                        MediaRetryResult::Success { direct_path } => {
+                        MediaRetryResult::Success { direct_path, .. } => {
                             set_direct_path(&mut msg, direct_path);
                             let n = download_to(&client, &msg, &path).await?;
                             Ok(json!({"path": path, "size": n, "blob": B64.encode(msg.encode_to_vec())}))
@@ -754,7 +784,7 @@ async fn run_command(client: Arc<Client>, cmd: Value) -> anyhow::Result<Value> {
             }
             let blob = B64.encode(msg.encode_to_vec());
             let r = client.send_message(chat, msg).await.map_err(|e| anyhow::anyhow!("{e:?}"))?;
-            Ok(json!({"message_id": r.message_id, "blob": blob}))
+            Ok(json!({"message_id": r.message_id.as_str(), "blob": blob}))
         }
         "mark_chat_read" => {
             let jid = parse_jid(s(&cmd, "jid"))?;
@@ -772,7 +802,7 @@ async fn run_command(client: Arc<Client>, cmd: Value) -> anyhow::Result<Value> {
         "clear_chat" => {
             let jid = parse_jid(s(&cmd, "jid"))?;
             let range = range_of(&cmd, &jid);
-            client.chat_actions().clear_chat(&jid, false, true, range).await.map_err(|e| anyhow::anyhow!("{e}"))?;
+            client.chat_actions().clear_chat_with_options(&jid, whatsapp_rust::features::ClearChatOptions::default(), range).await.map_err(|e| anyhow::anyhow!("{e}"))?;
             Ok(json!({}))
         }
         "delete_for_me" => {
@@ -780,7 +810,7 @@ async fn run_command(client: Arc<Client>, cmd: Value) -> anyhow::Result<Value> {
             let from_me = cmd.get("from_me").and_then(|b| b.as_bool()).unwrap_or(false);
             let participant = match s(&cmd, "sender") { "" => None, x if chat.to_string().ends_with("@g.us") => Some(parse_jid(x)?), _ => None };
             let ts = cmd.get("ts").and_then(|x| x.as_i64());
-            client.chat_actions().delete_message_for_me(&chat, participant.as_ref(), s(&cmd, "target"), from_me, true, ts)
+            client.chat_actions().delete_message_for_me(&MessageRef::new(&chat, MessageId::new(s(&cmd, "target"))?, participant.as_ref(), from_me)?, true, ts)
                 .await.map_err(|e| anyhow::anyhow!("{e}"))?;
             Ok(json!({}))
         }
@@ -817,8 +847,13 @@ async fn run_command(client: Arc<Client>, cmd: Value) -> anyhow::Result<Value> {
         "avatar" => {
             let jid = parse_jid(s(&cmd, "jid"))?;
             let preview = cmd.get("preview").and_then(|b| b.as_bool()).unwrap_or(true);
-            let pic = client.contacts().get_profile_picture(&jid, preview).await.map_err(|e| anyhow::anyhow!("{e}"))?;
-            let Some(pic) = pic else { return Ok(json!({"none": true})) };
+            let target = if jid.is_group() { ProfilePictureTarget::Group(&jid) } else { ProfilePictureTarget::Contact(&jid) };
+            let picture_type = if preview { ProfilePictureType::Preview } else { ProfilePictureType::Full };
+            let lookup = client.pictures().lookup(ProfilePictureRequest::new(target, picture_type)).await?;
+            let pic = match lookup {
+                ProfilePictureLookup::Found(pic) => pic,
+                _ => return Ok(json!({"none": true})),
+            };
             if s(&cmd, "known_id") == pic.id { return Ok(json!({"id": pic.id, "unchanged": true})); }
             let url = pic.url.clone();
             let path = s(&cmd, "path").to_string();
@@ -854,16 +889,18 @@ async fn run_command(client: Arc<Client>, cmd: Value) -> anyhow::Result<Value> {
                 m
             };
             let r = client.send_message(chat, msg).await.map_err(|e| anyhow::anyhow!("{e:?}"))?;
-            Ok(json!({"message_id": r.message_id}))
+            Ok(json!({"message_id": r.message_id.as_str()}))
         }
         "poll_vote" => {
             let chat = parse_jid(s(&cmd, "chat"))?;
             let creator = parse_jid(s(&cmd, "creator"))?;
             let options: Vec<String> = cmd.get("options").and_then(|v| v.as_array())
                 .map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default();
-            let r = client.polls().vote(chat, s(&cmd, "target"), &creator, &b64(&cmd, "secret"), &options)
+            let secret = MessageSecret::try_from(b64(&cmd, "secret").as_slice())?;
+            let target = PollRef::new(MessageRef::new(&chat, MessageId::new(s(&cmd, "target"))?, Some(&creator), false)?, &creator, &secret)?;
+            let r = client.polls().vote(&target, &options)
                 .await.map_err(|e| anyhow::anyhow!("{e}"))?;
-            Ok(json!({"message_id": r.message_id}))
+            Ok(json!({"message_id": r.message_id.as_str()}))
         }
         "poll_tally" => {
             let creator = parse_jid(s(&cmd, "creator"))?;
@@ -880,13 +917,17 @@ async fn run_command(client: Arc<Client>, cmd: Value) -> anyhow::Result<Value> {
             Ok(json!({"results": list}))
         }
         "groups" => {
-            let map = client.groups().get_participating().await.map_err(|e| anyhow::anyhow!("{e}"))?;
-            let list: Vec<Value> = map.values().map(group_json).collect();
+            let map = client.groups().list_participating().await.map_err(|e| anyhow::anyhow!("{e}"))?;
+            let mut list = Vec::new();
+            for group in map {
+                let metadata = client.groups().fetch_metadata(&group.id).await?;
+                list.push(group_json(&metadata));
+            }
             Ok(json!({"groups": list}))
         }
         "group_info" => {
             let jid = parse_jid(s(&cmd, "jid"))?;
-            let g = client.groups().get_metadata(&jid).await.map_err(|e| anyhow::anyhow!("{e}"))?;
+            let g = client.groups().fetch_metadata(&jid).await.map_err(|e| anyhow::anyhow!("{e}"))?;
             Ok(group_json(&g))
         }
         "logout" => {
@@ -915,7 +956,7 @@ fn main() {
             }
         });
 
-        let store = match SqliteStore::new(&db).await {
+        let store = match SqliteStore::open(&db).await {
             Ok(s) => s,
             Err(e) => {
                 emit(&tx, json!({"t": "fatal", "error": format!("Could not open the WhatsApp session store: {e}")}));
@@ -927,14 +968,14 @@ fn main() {
         let connected = Arc::new(OnceCell::new());
         let out = tx.clone();
         let conn = connected.clone();
-        // Present as WhatsApp Web in Chrome on Windows: the linked-devices list shows
-        // "Chrome (Windows)", and HTTP/WebSocket requests carry Chrome's headers.
+        // Keep linked-device registration and HTTP/WebSocket identity on the same platform.
         let mut builder = Bot::builder()
             .with_backend(store)
+            .with_event_delivery(whatsapp_rust::bot::EventDelivery::Ordered { capacity: 16384 })
             .with_transport_factory(BrowserTransport { language: language.clone() })
             .with_http_client(whatsapp_rust_ureq_http_client::UreqHttpClient::with_agent(http_agent()))
             .with_device_props(DevicePropsOverride::new()
-                .with_os("Windows")
+                .with_os(browser_os())
                 .with_platform_type(wa::device_props::PlatformType::CHROME))
             .on_event(move |event, client| handle_event(event, client, out.clone(), conn.clone()));
         if let Some(p) = phone {

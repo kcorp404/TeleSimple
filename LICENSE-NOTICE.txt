@@ -71,3 +71,7 @@ Downloaded at runtime (not included in TeleSimple's installer or repository), on
   Adoptium API to run signal-cli.
 
 TeleSimple's own source code is licensed under the MIT License (see LICENSE).
+Avalonia UI (macOS desktop preview)
+  https://github.com/AvaloniaUI/Avalonia — MIT
+  Copyright (c) AvaloniaUI contributors. Distributed under the MIT licence.
+

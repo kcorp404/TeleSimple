@@ -717,14 +717,7 @@ public sealed partial class WaSession
                 return;
             case "reaction":
             {
-                var m = _store.GetByWaId(jid, target);
-                if (m == null) return;
-                var who = Bool(e, "from_me") ? "me" : J(Str(e, "sender")) is { Length: > 0 } s ? s : jid;
-                var emoji = Str(e, "emoji");
-                m.Reactions ??= new Dictionary<string, string>(StringComparer.Ordinal);
-                if (emoji.Length == 0) m.Reactions.Remove(who); else m.Reactions[who] = emoji;
-                _store.Update(jid, m);
-                Publish(new TdApi.Update.UpdateMessageInteractionInfo { ChatId = ChatIdFor(jid), MessageId = m.Id, InteractionInfo = InteractionOf(m) });
+                ApplyReaction(jid, target, e);
                 return;
             }
         }
@@ -738,6 +731,8 @@ public sealed partial class WaSession
         }
         var c = _store.GetOrAddChat(jid, out var created);
         var stored = _store.Add(jid, msg, out var added);
+        ApplyEmbeddedReactions(jid, stored, e);
+        ApplyPendingReactions(jid, stored);
         if (!added) return;
         var isNewest = c.Last == null || stored.Id >= c.Last.Id;
         lock (_store.Gate)
@@ -807,8 +802,13 @@ public sealed partial class WaSession
                 if (kind == "poll_vote") { OnPollVote(jid, me); continue; }
                 var m = ParseMessage(me);
                 var stored = _store.Add(jid, m, out var isNew);
+                ApplyEmbeddedReactions(jid, stored, me);
+                ApplyPendingReactions(jid, stored);
                 if (isNew) added.Add(stored);
             }
+        if (msgs.ValueKind == JsonValueKind.Array)
+            foreach (var me in msgs.EnumerateArray())
+                if (Str(me, "kind") == "reaction") ApplyReaction(jid, Str(me, "target"), me);
         if (onDemand)
         {
             CompleteHistoryWaiter(jid, added.Count);
@@ -824,7 +824,7 @@ public sealed partial class WaSession
             if (description.Length > 0) c.Description = description;
             c.LastTs = Math.Max(c.LastTs, Num(e, "ts"));
             if (Has(e, "pinned")) c.PinnedTs = Num(e, "pinned") is var pinned and > 0 ? pinned : 0;
-            if (Has(e, "mute_end")) c.MuteEnd = Num(e, "mute_end") is var mute and not 0 ? NormalizeMuteEnd(mute) : 0;
+            if (Has(e, "mute_end") && c.MuteUpdatedAt == 0) c.MuteEnd = Num(e, "mute_end") is var mute and not 0 ? NormalizeMuteEnd(mute) : 0;
             if (Has(e, "archived")) c.Archived = Bool(e, "archived");
             if (Has(e, "read_only")) c.ReadOnly = Bool(e, "read_only");
             if (Has(e, "marked_unread")) c.MarkedUnread = Bool(e, "marked_unread");

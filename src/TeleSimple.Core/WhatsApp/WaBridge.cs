@@ -32,7 +32,7 @@ public interface IMessengerBridge : IAsyncDisposable
 /// </summary>
 public sealed class WaBridge : IMessengerBridge
 {
-    public const string ExecutableName = "telesimple-wa.exe";
+    public static string ExecutableName => OperatingSystem.IsWindows() ? "telesimple-wa.exe" : "telesimple-wa";
 
     private readonly ConcurrentDictionary<long, TaskCompletionSource<JsonElement>> _pending = new();
     private readonly SemaphoreSlim _writeGate = new(1, 1);
@@ -57,7 +57,7 @@ public sealed class WaBridge : IMessengerBridge
 
     public void Start(string sessionFile, string? acceptLanguage = null)
     {
-        var exe = FindExecutable() ?? throw new FileNotFoundException("The WhatsApp bridge (telesimple-wa.exe) is missing from the TeleSimple folder.");
+        var exe = FindExecutable() ?? throw new FileNotFoundException($"The WhatsApp bridge ({ExecutableName}) is missing from the TeleSimple folder.");
         var psi = new ProcessStartInfo(exe)
         {
             UseShellExecute = false,

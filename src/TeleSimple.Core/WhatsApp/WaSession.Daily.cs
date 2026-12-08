@@ -238,6 +238,7 @@ public sealed partial class WaSession
                 PublishLastMessage(merged);
                 PublishReadInbox(merged);
                 PublishPositions(merged);
+                Publish(new TdApi.Update.UpdateChatNotificationSettings { ChatId = ChatIdFor(pn), NotificationSettings = NotificationSettingsOf(merged) });
             }
         }
         RefreshUser(pn);

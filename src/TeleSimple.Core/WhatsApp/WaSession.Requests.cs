@@ -104,14 +104,14 @@ public sealed partial class WaSession
                 if (seconds <= 0)
                 {
                     await _bridge.CallAsync("unmute", new JsonObject { ["jid"] = jid }).ConfigureAwait(false);
-                    MutateChat(jid, c => c.MuteEnd = 0, notifications: true);
+                    MutateChat(jid, c => { c.MuteEnd = 0; c.MuteUpdatedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(); }, notifications: true);
                 }
                 else
                 {
                     var forever = seconds >= 366 * 24 * 3600;
                     var until = forever ? 0 : DateTimeOffset.UtcNow.AddSeconds(seconds).ToUnixTimeMilliseconds();
                     await _bridge.CallAsync("mute", new JsonObject { ["jid"] = jid, ["until_ms"] = until }).ConfigureAwait(false);
-                    MutateChat(jid, c => c.MuteEnd = forever ? -1 : until, notifications: true);
+                    MutateChat(jid, c => { c.MuteEnd = forever ? -1 : until; c.MuteUpdatedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(); }, notifications: true);
                 }
                 return Ok;
             }
@@ -764,10 +764,10 @@ public sealed partial class WaSession
                 r = await _bridge.CallAsync("send_media", args, TimeSpan.FromMinutes(15)).ConfigureAwait(false);
                 m.Blob = OptStr(r, "blob");
             }
-            m.WaId = Str(r, "message_id");
-            m.Status = WaSendStatus.Sent;
-            m.Error = null;
-            _store.Update(jid, m);
+            var duplicateIds = _store.CompleteSend(jid, m, Str(r, "message_id"));
+            if (duplicateIds.Length > 0)
+                Publish(new TdApi.Update.UpdateDeleteMessages { ChatId = chatId, MessageIds = duplicateIds, IsPermanent = true, FromCache = false });
+            ApplyPendingReactions(jid, m);
             Publish(new TdApi.Update.UpdateMessageSendSucceeded { Message = ToMessage(jid, m), OldMessageId = m.Id });
             if (m.Link != null) Publish(new TdApi.Update.UpdateMessageContent { ChatId = chatId, MessageId = m.Id, NewContent = ContentOf(jid, m) });
             if (m.HasMedia) PublishFile(FileIdOf(jid, m));
@@ -877,10 +877,8 @@ public sealed partial class WaSession
             // Signal removes a reaction by naming it.
             ["old_emoji"] = m.Reactions?.GetValueOrDefault("me") ?? "",
         }).ConfigureAwait(false);
-        m.Reactions ??= new Dictionary<string, string>(StringComparer.Ordinal);
-        if (emoji.Length == 0) m.Reactions.Remove("me"); else m.Reactions["me"] = emoji;
-        _store.Update(jid, m);
-        Publish(new TdApi.Update.UpdateMessageInteractionInfo { ChatId = chatId, MessageId = messageId, InteractionInfo = InteractionOf(m) });
+        using var reaction = JsonDocument.Parse(JsonSerializer.Serialize(new { from_me = true, emoji, timestamp_ms = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() }));
+        ApplyReaction(jid, m.WaId, reaction.RootElement);
     }
 
     // ---------------------------------------------------------------- files

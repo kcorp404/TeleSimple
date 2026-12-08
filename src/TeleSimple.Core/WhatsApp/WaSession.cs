@@ -178,6 +178,7 @@ public sealed partial class WaSession : TdSession
             PublishAuth(new AuthSnapshot(AuthStage.Failed) { FailureMessage = ex.Message });
         }
         NetworkChange.NetworkAvailabilityChanged += OnNetworkChanged;
+        _muteTimer = new Timer(_ => { if (!_closing) ExpireMutes(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()); }, null, 1000, 1000);
         Log.Info("wa", $"WhatsApp session started for slot {Slot}");
         return Task.CompletedTask;
     }
@@ -211,6 +212,7 @@ public sealed partial class WaSession : TdSession
         _bridge.EventReceived -= OnBridgeEvent;
         await _bridge.StopAsync(timeout ?? TimeSpan.FromSeconds(4)).ConfigureAwait(false);
         _countsTimer?.Dispose();
+        _muteTimer?.Dispose();
         _store.Dispose();
         if (Auth.Stage != AuthStage.Closed) PublishAuth(new AuthSnapshot(AuthStage.Closed));
         Log.Info("wa", $"WhatsApp session closed for slot {Slot}");
@@ -326,7 +328,7 @@ public sealed partial class WaSession : TdSession
                 MutateChat(Str(e, "jid"), c => c.PinnedTs = Bool(e, "pinned") ? DateTimeOffset.UtcNow.ToUnixTimeSeconds() : 0, positions: true);
                 break;
             case "mute":
-                MutateChat(Str(e, "jid"), c => c.MuteEnd = Bool(e, "muted") ? NormalizeMuteEnd(Num(e, "until")) : 0, notifications: true);
+                ApplyMute(e);
                 break;
             case "archive":
                 MutateChat(Str(e, "jid"), c => c.Archived = Bool(e, "archived"), positions: true);
@@ -391,6 +393,17 @@ public sealed partial class WaSession : TdSession
         _ => raw,                      // milliseconds
     };
 
+    private void ApplyMute(JsonElement e)
+    {
+        var timestamp = Num(e, "timestamp_ms");
+        MutateChat(Str(e, "jid"), c =>
+        {
+            if (timestamp > 0 && timestamp < c.MuteUpdatedAt) return;
+            c.MuteEnd = Bool(e, "muted") ? NormalizeMuteEnd(Num(e, "until")) : 0;
+            c.MuteUpdatedAt = Math.Max(c.MuteUpdatedAt, Math.Max(1, timestamp));
+        }, notifications: true);
+    }
+
     private void OnConnected(string me, string name)
     {
         me = J(me);
@@ -405,6 +418,7 @@ public sealed partial class WaSession : TdSession
         PublishSelf();
         if (firstLink) PublishAllChats();
         OnConnectedDaily();
+        if (_platform == Platform.WhatsApp) _ = ResyncChatStateAsync();
         Publish(new TdApi.Update.UpdateConnectionState { State = new TdApi.ConnectionState.ConnectionStateReady() });
         if (!IsReady) PublishAuth(new AuthSnapshot(AuthStage.Ready));
         if (!_everConnected)
