@@ -748,6 +748,7 @@ async fn run_command(client: Arc<Client>, cmd: Value) -> anyhow::Result<Value> {
                 }
                 "video" => {
                     let mut i = wa::message::VideoMessage::default();
+                    i.gif_playback = cmd.get("gif").and_then(Value::as_bool);
                     i.url = Some(up.url); i.direct_path = Some(up.direct_path); i.media_key = Some(up.media_key.to_vec());
                     i.file_enc_sha256 = Some(up.file_enc_sha256.to_vec()); i.file_sha256 = Some(up.file_sha256.to_vec());
                     i.file_length = Some(size); i.mimetype = Some(mime); i.media_key_timestamp = Some(up.media_key_timestamp);

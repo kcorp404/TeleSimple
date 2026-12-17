@@ -425,7 +425,8 @@ struct ConversationView: View {
         "media.convert", args: .object(["path": .string(file.path), "voice": true]), timeout: 300)
       try await store.send(
         "", chat: chat, reply: reply, paths: [URL(fileURLWithPath: result["path"].text)],
-        voice: true)
+        voice: true, voiceDuration: Int64(ceil(recorder.elapsed)),
+        voiceWaveform: packedWaveform(recorder.samples))
       reply = nil
     }
   }

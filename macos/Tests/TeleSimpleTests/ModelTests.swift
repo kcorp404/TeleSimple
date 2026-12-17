@@ -3,6 +3,37 @@ import XCTest
 @testable import TeleSimpleKit
 
 final class ModelTests: XCTestCase {
+  func testLongMessagesKeepUnicodeAndFormattingAcrossChunks() {
+    let text = String(repeating: "😀 *hello* 🇨🇦 ", count: 600)
+    let original = formatted(text).merged([
+      "entities": .array([.object(["offset": 3, "length": 7000, "type": td("textEntityTypeBold")])])
+    ])
+    let chunks = splitFormatted(original)
+    XCTAssertEqual(chunks.map { $0["text"].text }.joined(), text)
+    XCTAssertTrue(chunks.allSatisfy { $0["text"].text.utf16.count <= 4096 })
+    for chunk in chunks {
+      for entity in chunk["entities"].items {
+        XCTAssertGreaterThanOrEqual(entity["offset"].integer, 0)
+        XCTAssertLessThanOrEqual(
+          entity["offset"].integer + entity["length"].integer, Int64(chunk["text"].text.utf16.count)
+        )
+      }
+    }
+  }
+  @MainActor func testFileIDsCannotCrossAccountBoundaries() {
+    let store = Store()
+    for a in ["a", "b"] {
+      store.event(
+        .object([
+          "event": "update", "account": .string(a),
+          "data": td(
+            "updateFile",
+            ["file": td("file", ["id": 7, "local": .object(["path": .string("/\(a)/photo.jpg")])])]),
+        ]))
+    }
+    XCTAssertEqual(store.files["a:7"]?["local"]["path"].text, "/a/photo.jpg")
+    XCTAssertEqual(store.files["b:7"]?["local"]["path"].text, "/b/photo.jpg")
+  }
   func testIntegerRoundTripDoesNotRoundTelegramMessageID() throws {
     let id: Int64 = 9_223_372_036_854_000_001
     let value = td("message", ["id": .int(id), "chat_id": -100_123_456_789])

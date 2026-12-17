@@ -258,7 +258,7 @@ pub async fn call(e: &Engine, a: &str, c: &Arc<RpcChild>, cmd: &str, args: Value
                 .unwrap_or_default();
             params = target(
                 chat,
-                json!({"emoji":s(&args,"emoji"),"targetAuthor":address(if b(&args,"from_me"){&me}else if s(&args,"sender").is_empty(){chat}else{s(&args,"sender")}),"targetTimestamp":ts(s(&args,"target")),"remove":s(&args,"emoji").is_empty()}),
+                json!({"emoji":if s(&args,"emoji").is_empty(){s(&args,"old_emoji")}else{s(&args,"emoji")},"targetAuthor":address(if b(&args,"from_me"){&me}else if s(&args,"sender").is_empty(){chat}else{s(&args,"sender")}),"targetTimestamp":ts(s(&args,"target")),"remove":s(&args,"emoji").is_empty()}),
             );
             "sendReaction"
         }

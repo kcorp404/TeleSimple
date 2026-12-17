@@ -345,6 +345,14 @@ struct Avatar: View {
     }
     .frame(width: size, height: size).clipShape(Circle())
     .task(id: chat.value["photo"]) {
+      if store.account(chat.account)["platform"].text != "telegram" {
+        if let result = try? await store.request(
+          "getChatPhoto", ["chat_id": .int(chat.number)], account: chat.account)
+        {
+          image = NSImage(contentsOfFile: result["path"].text)
+        }
+        return
+      }
       let file = chat.value["photo"]["small"]
       guard file["id"].integer > 0 else { return }
       if let result = try? await store.request(

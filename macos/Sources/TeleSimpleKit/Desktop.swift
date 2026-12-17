@@ -24,6 +24,15 @@ import UserNotifications
         identifier: "message", actions: [reply, read], intentIdentifiers: [], options: [])
     ])
     store.onNotify = { [weak self] c, m in self?.notify(c, m) }
+    store.onRead = { key in
+      let center = UNUserNotificationCenter.current()
+      center.getDeliveredNotifications { items in
+        center.removeDeliveredNotifications(
+          withIdentifiers: items.filter { $0.request.content.threadIdentifier == key }.map {
+            $0.request.identifier
+          })
+      }
+    }
     callController = CallController(store: store)
     store.onCall = { [weak self] a, v in self?.callController?.update(a, v) }
     store.onNativeEvent = { [weak self] v in self?.callController?.native(v) }

@@ -53,6 +53,7 @@ pub struct Engine {
     out: Out,
     vault: Mutex<vault::Vault>,
     sessions: tokio::sync::Mutex<HashMap<String, Session>>,
+    gates: tokio::sync::Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
     td: OnceLock<Arc<td::Td>>,
     #[cfg(target_os = "macos")]
     calls: Mutex<Option<calls::Calls>>,
@@ -74,6 +75,7 @@ impl Engine {
             out,
             vault: Mutex::new(vault),
             sessions: tokio::sync::Mutex::new(HashMap::new()),
+            gates: tokio::sync::Mutex::new(HashMap::new()),
             td: OnceLock::new(),
             #[cfg(target_os = "macos")]
             calls: Mutex::new(None),
@@ -86,6 +88,16 @@ impl Engine {
         let td = td::Td::load(&self.td_path, self.out.clone())?;
         let _ = self.td.set(td.clone());
         Ok(td)
+    }
+    async fn gate(&self, key: String) -> tokio::sync::OwnedMutexGuard<()> {
+        let gate = self
+            .gates
+            .lock()
+            .await
+            .entry(key)
+            .or_insert_with(|| Arc::new(tokio::sync::Mutex::new(())))
+            .clone();
+        gate.lock_owned().await
     }
     fn emit(&self, account: &str, data: Value) {
         let _ = self
@@ -100,6 +112,7 @@ impl Engine {
         json!({"accounts":v.state.accounts.values().collect::<Vec<_>>(),"settings":v.state.settings})
     }
     async fn start(self: &Arc<Self>, account: &str) -> Result<Value> {
+        let _gate = self.gate(format!("account:{account}")).await;
         if self.sessions.lock().await.contains_key(account) {
             return Ok(json!({"@type":"ok"}));
         }
@@ -157,11 +170,23 @@ impl Engine {
                         }
                     }
                 }
+                if engine
+                    .sessions
+                    .lock()
+                    .await
+                    .get(&a)
+                    .is_some_and(|s| matches!(s,Session::Linked(r,_) if Arc::ptr_eq(r,&rpc)))
+                {
+                    let _ = engine
+                        .out
+                        .send(json!({"event":"helperStopped","account":a}));
+                }
             });
         }
         Ok(json!({"@type":"ok"}))
     }
     async fn stop(&self, account: &str) {
+        let _gate = self.gate(format!("account:{account}")).await;
         if let Some(session) = self.sessions.lock().await.remove(account) {
             match session {
                 Session::Telegram(c) => {
@@ -199,17 +224,39 @@ impl Engine {
                 v.save()?;
                 Ok(Some(json!({"@type":"ok"})))
             }
+            "account.update" => {
+                let mut v = self.vault.lock().unwrap();
+                let entry = v
+                    .state
+                    .accounts
+                    .get_mut(account)
+                    .context("Unknown account")?;
+                for field in ["name", "me"] {
+                    if args[field].is_string() {
+                        entry[field] = args[field].clone()
+                    }
+                }
+                v.dirty = true;
+                v.save()?;
+                Ok(Some(json!({"@type":"ok"})))
+            }
             "account.add" => {
                 if self.vault.lock().unwrap().state.accounts.len() >= 4 {
                     bail!("TeleSimple supports up to four accounts")
                 }
-                let id = format!("{}", now());
+                let mut nonce = [0u8; 4];
+                getrandom::fill(&mut nonce)
+                    .map_err(|_| anyhow::anyhow!("Secure random generator unavailable"))?;
+                let id = format!("{}-{:08x}", now(), u32::from_le_bytes(nonce));
                 let mut value = args.clone();
                 value["id"] = json!(id);
                 if !["telegram", "whatsapp", "signal"].contains(&s(&value, "platform")) {
                     bail!("Choose Telegram, WhatsApp or Signal")
                 }
                 let mut v = self.vault.lock().unwrap();
+                if v.state.accounts.len() >= 4 {
+                    bail!("TeleSimple supports up to four accounts")
+                }
                 v.state.accounts.insert(id.clone(), value.clone());
                 v.dirty = true;
                 v.save()?;
@@ -251,6 +298,21 @@ impl Engine {
             }
             "td.execute" => Ok(Some(self.telegram()?.execute(args.clone())?)),
             "td" => {
+                let _send = if [
+                    "sendMessage",
+                    "sendMessageAlbum",
+                    "forwardMessages",
+                    "resendMessages",
+                ]
+                .contains(&s(args, "@type"))
+                {
+                    Some(
+                        self.gate(format!("send:{account}:{}", n(args, "chat_id")))
+                            .await,
+                    )
+                } else {
+                    None
+                };
                 let session = self
                     .sessions
                     .lock()
@@ -383,6 +445,7 @@ async fn main() -> Result<()> {
         wa_path: option("--wa").unwrap_or_else(|| "telesimple-wa".into()),
         out: tx.clone(),
         sessions: tokio::sync::Mutex::new(HashMap::new()),
+        gates: tokio::sync::Mutex::new(HashMap::new()),
         td: OnceLock::new(),
         #[cfg(target_os = "macos")]
         calls: Mutex::new(None),

@@ -1,7 +1,5 @@
 import AppKit
-
 import SwiftUI
-
 import UserNotifications
 
 @MainActor final class Store: ObservableObject {
@@ -35,6 +33,11 @@ import UserNotifications
   var onNotify: ((Chat, Message) -> Void)?
   var onCall: ((String, J) -> Void)?
   var onNativeEvent: ((J) -> Void)?
+  var onRead: ((String) -> Void)?
+  var isFixture: Bool {
+    ProcessInfo.processInfo.arguments.contains("--smoke-test")
+      || ProcessInfo.processInfo.arguments.contains("--ui-fixture")
+  }
   var draftTasks: [String: Task<Void, Never>] = [:]
   var loading = Set<String>()
   var lastActivity = Date()
@@ -86,8 +89,18 @@ import UserNotifications
   }
   func boot() async {
     do {
-      databaseKey = try Secrets.key()
-      if let credentials = try Secrets.read("telegram-api"), let v = try? J.parse(credentials) {
+      if isFixture {
+        guard ProcessInfo.processInfo.environment["TELESIMPLE_HOME"] != nil,
+          !FileManager.default.fileExists(
+            atPath: Paths.root.appendingPathComponent("state.enc").path)
+        else { throw AppFailure.message("Smoke tests require a fresh TELESIMPLE_HOME directory") }
+        databaseKey = Data((0..<32).map { _ in UInt8.random(in: 0...255) })
+      } else {
+        databaseKey = try Secrets.key()
+      }
+      if !isFixture, let credentials = try Secrets.read("telegram-api"),
+        let v = try? J.parse(credentials)
+      {
         apiID = v["id"].text
         apiHash = v["hash"].text
       }
@@ -132,6 +145,7 @@ import UserNotifications
     do { try await action() } catch { self.error = error.localizedDescription }
   }
   func command(_ type: String, _ args: [String: J] = [:], account: String? = nil) {
+    guard !isFixture else { return }
     Task { await perform { _ = try await self.request(type, args, account: account) } }
   }
   func event(_ event: J) {
@@ -146,6 +160,26 @@ import UserNotifications
     }
     if kind == "error" {
       error = event["error"].text
+      return
+    }
+    if kind == "helperStopped" {
+      let a = event["account"].text
+      Task {
+        try? await Task.sleep(nanoseconds: 2_000_000_000)
+        guard accounts.contains(where: { $0["id"].text == a }),
+          auth[a]?.type != "authorizationStateClosed"
+        else { return }
+        _ = try? await engine.call("account.stop", account: a)
+        await start(a)
+      }
+      return
+    }
+    if kind == "groupChanged" {
+      let a = event["account"].text
+      Task {
+        _ = try? await request(
+          "getBasicGroupFullInfo", ["basic_group_id": event["chat_id"]], account: a)
+      }
       return
     }
     if kind == "linkedCall" {
@@ -169,6 +203,7 @@ import UserNotifications
       if state.type == "authorizationStateReady" {
         Task {
           await perform {
+            await self.sessionReady(a)
             _ = try await self.request(
               "loadChats", ["chat_list": td("chatListMain"), "limit": 200], account: a)
             if self.account(a)["platform"].text == "telegram" {
@@ -183,6 +218,7 @@ import UserNotifications
     case "updateNewChat":
       let c = Chat(account: a, value: u["chat"])
       chats[c.id] = c
+      if c.unread == 0 { onRead?(c.id) }
     case "updateDeleteChat":
       chats.removeValue(forKey: key)
       messages.removeValue(forKey: key)
@@ -203,6 +239,7 @@ import UserNotifications
           "unread_count": u["unread_count"],
           "last_read_inbox_message_id": u["last_read_inbox_message_id"],
         ])
+      if u["unread_count"].integer == 0 { onRead?(key) }
     case "updateChatReadOutbox":
       patch(key, ["last_read_outbox_message_id": u["last_read_outbox_message_id"]])
     case "updateChatIsMarkedAsUnread": patch(key, ["is_marked_as_unread": u["is_marked_as_unread"]])
@@ -217,7 +254,8 @@ import UserNotifications
         messages[mk]?.removeAll { $0.id == u["old_message_id"].integer }
       }
       merge([m], into: mk)
-      if !existed && !m.outgoing && m.date.timeIntervalSinceNow > -60
+      if !existed && !m.outgoing && !m.value["_raw"]["_history"].flag
+        && account(a)["platform"].text != "telegram" && m.date.timeIntervalSinceNow > -60
         && (selected != mk || !NSApp.isActive || locked), let c = chats[mk]
       {
         onNotify?(c, m)
@@ -261,6 +299,27 @@ import UserNotifications
     guard var c = chats[key] else { return }
     c.value = c.value.merged(fields)
     chats[key] = c
+  }
+  func sessionReady(_ a: String) async {
+    if let me = try? await request("getMe", account: a),
+      let index = accounts.firstIndex(where: { $0["id"].text == a })
+    {
+      let name = "\(me["first_name"].text) \(me["last_name"].text)".trimmingCharacters(
+        in: .whitespaces)
+      accounts[index]["name"] = .string(name)
+      if account(a)["platform"].text != "telegram" {
+        accounts[index]["me"] = .string(me["phone_number"].text + "@s.whatsapp.net")
+      }
+      _ = try? await engine.call(
+        "account.update", account: a, args: .object(["name": .string(name)]))
+    }
+    if account(a)["platform"].text == "telegram" {
+      for (name, value) in [
+        ("notification_group_count_max", td("optionValueInteger", ["value": 10])),
+        ("notification_group_size_max", td("optionValueInteger", ["value": 3])),
+        ("use_storage_optimizer", td("optionValueBoolean", ["value": true])),
+      ] { command("setOption", ["name": .string(name), "value": value], account: a) }
+    }
   }
   func modifyMessage(_ key: String, _ id: Int64, _ fields: [String: J]) {
     guard let index = messages[key]?.firstIndex(where: { $0.id == id }) else { return }
@@ -306,6 +365,7 @@ import UserNotifications
     }
     selected = chat.id
     active = chat.account
+    if isFixture { return }
     focusedMessage = nil
     lastActivity = Date()
     command("openChat", ["chat_id": .int(chat.number)], account: chat.account)
@@ -332,7 +392,11 @@ import UserNotifications
   }
   func read(_ key: String) {
     guard let c = chats[key], !locked else { return }
-    let ids = (messages[key] ?? []).suffix(100).filter { !$0.outgoing }.map { J.int($0.id) }
+    var ids = (messages[key] ?? []).suffix(100).filter { !$0.outgoing }.map { J.int($0.id) }
+    if ids.isEmpty && c.value["last_message"]["id"].integer > 0 {
+      ids = [c.value["last_message"]["id"]]
+    }
+    onRead?(key)
     if !ids.isEmpty {
       command(
         "viewMessages",
@@ -362,7 +426,7 @@ import UserNotifications
   func send(
     _ text: String, chat: Chat, reply: Message? = nil, edit: Message? = nil, paths: [URL] = [],
     asFile: Bool = false, silent: Bool = false, schedule: Date? = nil, topic: Int64 = 0,
-    voice: Bool = false
+    voice: Bool = false, voiceDuration: Int64 = 0, voiceWaveform: Data = Data()
   ) async throws {
     var ft = formatted(text)
     do {
@@ -409,18 +473,32 @@ import UserNotifications
         kind = "Audio"
         key = "audio"
       }
-      contents.append(
-        td(
-          "inputMessage\(kind)",
-          [
-            key: td("inputFileLocal", ["path": .string(url.path)]),
-            "caption": contents.isEmpty ? ft : formatted(""), "supports_streaming": true,
-          ]))
+      var source = url
+      if kind == "Animation" && account(chat.account)["platform"].text != "telegram" {
+        let converted = try await engine.call(
+          "media.convert", args: .object(["path": .string(url.path), "video": true]), timeout: 300)
+        source = URL(fileURLWithPath: converted["path"].text)
+      }
+      var metadata = await mediaMetadata(
+        source, video: ["Video", "Animation", "Audio"].contains(kind))
+      metadata[key] = td("inputFileLocal", ["path": .string(source.path)])
+      metadata["caption"] = contents.isEmpty ? splitFormatted(ft, limit: 1024)[0] : formatted("")
+      metadata["supports_streaming"] = true
+      if voice {
+        metadata["duration"] = .int(voiceDuration)
+        metadata["waveform"] = .string(voiceWaveform.base64EncodedString())
+      }
+      contents.append(td("inputMessage\(kind)", metadata))
     }
     if contents.isEmpty {
-      contents = [
-        td("inputMessageText", ["text": ft, "link_preview_options": .null, "clear_draft": true])
-      ]
+      contents = splitFormatted(ft).map {
+        td("inputMessageText", ["text": $0, "link_preview_options": .null, "clear_draft": true])
+      }
+    } else if ft["text"].text.utf16.count > 1024 {
+      let overflow = splitFormatted(ft, limit: 1024).dropFirst().map {
+        td("inputMessageText", ["text": $0])
+      }
+      contents.append(contentsOf: overflow)
     }
     var args: [String: J] = [
       "chat_id": .int(chat.number), "options": td("messageSendOptions", options),
@@ -478,6 +556,7 @@ import UserNotifications
   func lock() {
     guard !settings["passcodeHash"].text.isEmpty else { return }
     locked = true
+    UNUserNotificationCenter.current().removeAllDeliveredNotifications()
     NSApp?.dockTile.badgeLabel = nil
   }
   func unlock(_ passcode: String) -> Bool {
@@ -508,6 +587,11 @@ import UserNotifications
       let manifest = Bundle.module.url(
         forResource: "parity", withExtension: "json", subdirectory: "Resources")!
       _ = try J.parse(Data(contentsOf: manifest))
+      let protocolValue = try await engine.call("calls", args: .object(["command": "protocol"]))
+      guard !protocolValue["library_versions"].items.isEmpty else {
+        throw AppFailure.message("The native call engine did not load")
+      }
+      try await renderSmokeFixture()
       print("Native Swift frontend and Rust/TDLib IPC smoke test passed")
       _ = try await engine.call("shutdown")
       NSApp.terminate(nil)

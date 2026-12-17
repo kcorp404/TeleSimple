@@ -261,7 +261,7 @@ impl Engine {
    "pushnames"=>for m in array(&e,"names"){self.update_chat(a,&self.canonical(a,s(&m,"jid")),json!({"name":s(&m,"name")}))},
    "contact"=>self.update_chat(a,&self.canonical(a,s(&e,"jid")),json!({"name":s(&e,"full_name")})),
    "typing"=>self.emit(a,json!({"@type":"updateChatAction","chat_id":chat_id(&self.canonical(a,s(&e,"chat"))),"sender_id":{"@type":"messageSenderUser","user_id":id(s(&e,"sender"))},"action":{"@type":if s(&e,"state")=="composing"{"chatActionTyping"}else{"chatActionCancel"}}})),
-   "receipt"=>{let j=self.canonical(a,s(&e,"chat"));if b(&e,"from_me")||s(&e,"type")=="readself"{self.update_chat(a,&j,json!({"unread":0,"marked_unread":false}));}else{let ids=array(&e,"ids");let mut v=self.vault.lock().unwrap();if let Some(ms)=v.state.messages.get_mut(a).and_then(|m|m.get_mut(&j)){for m in ms.iter_mut().filter(|m|ids.iter().any(|i|i.as_str()==Some(s(m,"id")))){m["_receipt"]=e["type"].clone();}}v.dirty=true;drop(v);self.emit(a,json!({"@type":"updateChatReadOutbox","chat_id":chat_id(&j),"last_read_outbox_message_id":ids.last().and_then(Value::as_str).map(id).unwrap_or(0),"receipt":s(&e,"type")}));}},
+   "receipt"=>{let j=self.canonical(a,s(&e,"chat"));if s(&e,"type").starts_with("readself")||(b(&e,"from_me")&&s(&e,"type").starts_with("read")){self.update_chat(a,&j,json!({"unread":0,"marked_unread":false}));}else{let ids=array(&e,"ids");let mut v=self.vault.lock().unwrap();if let Some(ms)=v.state.messages.get_mut(a).and_then(|m|m.get_mut(&j)){for m in ms.iter_mut().filter(|m|ids.iter().any(|i|i.as_str()==Some(s(m,"id")))){m["_receipt"]=e["type"].clone();}}v.dirty=true;drop(v);self.emit(a,json!({"@type":"updateChatReadOutbox","chat_id":chat_id(&j),"last_read_outbox_message_id":ids.last().and_then(Value::as_str).map(id).unwrap_or(0),"receipt":s(&e,"type")}));}},
    "presence"=>self.emit(a,json!({"@type":"updateUserStatus","user_id":id(s(&e,"jid")),"status":{"@type":if s(&e,"status")=="available"{"userStatusOnline"}else{"userStatusOffline"},"was_online":n(&e,"last_seen")}})),
    "self_name"=>{let mut v=self.vault.lock().unwrap();v.state.profiles.entry(a.into()).or_insert(json!({}))["name"]=e["name"].clone();v.dirty=true;},
    "group_changed"=>{let _=self.out.send(json!({"event":"groupChanged","account":a,"chat_id":chat_id(&self.canonical(a,s(&e,"jid")))}));},
@@ -509,6 +509,15 @@ impl Engine {
                     }
                     args["path"] = json!(path);
                     args["kind"] = json!(kind);
+                    args["gif"] = json!(t == "inputMessageAnimation");
+                    let thumb =
+                        std::path::PathBuf::from(s(&content["thumbnail"]["thumbnail"], "path"));
+                    if thumb.is_file() {
+                        use base64::Engine as _;
+                        args["thumb"] = json!(
+                            base64::engine::general_purpose::STANDARD.encode(std::fs::read(thumb)?)
+                        );
+                    }
                     args["mime"] = json!(
                         mime_guess::from_path(&path)
                             .first_or_octet_stream()
@@ -551,6 +560,13 @@ impl Engine {
                     .unwrap_or_default();
                 let mut m = json!({"t":"msg","chat":jid,"id":s(&result,"message_id"),"sender":s(&profile,"jid"),"from_me":true,"kind":if is_text{"text"}else{kind},"ts":now()/1000,"text":if is_text{text}else{""},"caption":if is_text{""}else{text},"_local":path,"blob":s(&result,"blob"),"file_name":std::path::Path::new(&path).file_name().unwrap_or_default().to_string_lossy(),"mime":mime_guess::from_path(&path).first_or_octet_stream().essence_str()});
                 m["size"] = json!(std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0));
+                for key in ["width", "height", "waveform"] {
+                    m[key] = content[key].clone()
+                }
+                m["seconds"] = content["duration"].clone();
+                if t == "inputMessageAnimation" {
+                    m["kind"] = json!("gif")
+                }
                 self.apply_linked(a, m);
                 Ok(message(
                     &self
@@ -595,7 +611,7 @@ impl Engine {
                 } else {
                     s(&r["reaction_type"], "emoji")
                 };
-                self.network(a,c,p,"react",json!({"chat":jid,"target":s(&m,"id"),"from_me":b(&m,"from_me"),"sender":s(&m,"sender"),"emoji":emoji})).await?;
+                self.network(a,c,p,"react",json!({"chat":jid,"target":s(&m,"id"),"from_me":b(&m,"from_me"),"sender":s(&m,"sender"),"emoji":emoji,"old_emoji":s(&m["_reactions"]["self"],"emoji")})).await?;
                 self.apply_linked(a,json!({"t":"msg","kind":"reaction","chat":jid,"target":s(&m,"id"),"from_me":true,"emoji":emoji,"timestamp_ms":now()}));
                 Ok(ok)
             }

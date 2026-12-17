@@ -97,6 +97,39 @@ public func td(_ type: String, _ args: [String: J] = [:]) -> J {
 public func formatted(_ text: String) -> J {
   td("formattedText", ["text": .string(text), "entities": .array([])])
 }
+func splitFormatted(_ value: J, limit: Int = 4096) -> [J] {
+  let text = value["text"].text
+  if text.utf16.count <= limit { return [value] }
+  var chunks: [J] = []
+  var start = text.startIndex
+  var offset = 0
+  while start < text.endIndex {
+    var end = start
+    var length = 0
+    while end < text.endIndex {
+      let next = text.index(after: end)
+      let size = text[end..<next].utf16.count
+      if length > 0 && length + size > limit { break }
+      length += size
+      end = next
+    }
+    let entities = value["entities"].items.compactMap { entity -> J? in
+      let a = Int(entity["offset"].integer)
+      let z = a + Int(entity["length"].integer)
+      let from = max(a, offset)
+      let to = min(z, offset + length)
+      guard from < to else { return nil }
+      return entity.merged(["offset": .int(Int64(from - offset)), "length": .int(Int64(to - from))])
+    }
+    chunks.append(
+      td(
+        "formattedText", ["text": .string(String(text[start..<end])), "entities": .array(entities)])
+    )
+    start = end
+    offset += length
+  }
+  return chunks
+}
 struct Chat: Identifiable, Hashable {
   var account: String
   var value: J

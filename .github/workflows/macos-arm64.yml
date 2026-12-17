@@ -86,6 +86,7 @@ jobs:
       - name: Launch packaged desktop without connecting an account
         env:
           TELESIMPLE_HOME: ${{ runner.temp }}/telesimple-smoke
+          TELESIMPLE_SMOKE_SCREENSHOT: ${{ github.workspace }}/test-results/macos.png
         run: |
           python3 - <<'PY'
           import subprocess

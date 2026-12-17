@@ -1,16 +1,77 @@
 import AVFoundation
-
 import AVKit
-
 import AppKit
-
 import PDFKit
-
 import SwiftUI
-
 import UniformTypeIdentifiers
-
 import WebKit
+
+@MainActor func mediaMetadata(_ url: URL, video: Bool) async -> [String: J] {
+  var fields: [String: J] = [:]
+  var preview = NSImage(contentsOf: url)
+  if video {
+    let asset = AVURLAsset(url: url)
+    if let duration = try? await asset.load(.duration) {
+      let seconds = CMTimeGetSeconds(duration)
+      if seconds.isFinite { fields["duration"] = .int(Int64(max(0, seconds.rounded(.up)))) }
+    }
+    if let tracks = try? await asset.loadTracks(withMediaType: .video), let track = tracks.first,
+      let size = try? await track.load(.naturalSize),
+      let transform = try? await track.load(.preferredTransform)
+    {
+      let actual = size.applying(transform)
+      fields["width"] = .int(Int64(abs(actual.width)))
+      fields["height"] = .int(Int64(abs(actual.height)))
+    }
+    let generator = AVAssetImageGenerator(asset: asset)
+    generator.appliesPreferredTrackTransform = true
+    generator.maximumSize = CGSize(width: 320, height: 320)
+    if let cg = try? generator.copyCGImage(at: .zero, actualTime: nil) {
+      preview = NSImage(cgImage: cg, size: .zero)
+    }
+  } else if let image = preview, let bitmap = image.representations.first {
+    fields["width"] = .int(Int64(bitmap.pixelsWide))
+    fields["height"] = .int(Int64(bitmap.pixelsHigh))
+  }
+  if let image = preview, image.size.width > 0 {
+    let scale = min(1, 160 / max(image.size.width, image.size.height))
+    let size = NSSize(width: image.size.width * scale, height: image.size.height * scale)
+    let thumbnail = NSImage(size: size)
+    thumbnail.lockFocus()
+    image.draw(in: NSRect(origin: .zero, size: size))
+    thumbnail.unlockFocus()
+    if let tiff = thumbnail.tiffRepresentation, let bitmap = NSBitmapImageRep(data: tiff),
+      let jpeg = bitmap.representation(using: .jpeg, properties: [.compressionFactor: 0.7])
+    {
+      let folder = Paths.root.appendingPathComponent("temp")
+      try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+      let path = folder.appendingPathComponent("Thumb-\(UUID().uuidString).jpg")
+      if (try? jpeg.write(to: path)) != nil {
+        fields["thumbnail"] = td(
+          "inputThumbnail",
+          [
+            "thumbnail": td("inputFileLocal", ["path": .string(path.path)]),
+            "width": .int(Int64(size.width)), "height": .int(Int64(size.height)),
+          ])
+      }
+    }
+  }
+  return fields
+}
+func packedWaveform(_ samples: [CGFloat]) -> Data {
+  let count = min(100, samples.count)
+  guard count > 0 else { return Data() }
+  var bytes = [UInt8](repeating: 0, count: (count * 5 + 7) / 8)
+  for i in 0..<count {
+    let v = UInt16(min(31, max(0, Int(samples[i] * 31))))
+    let bit = i * 5
+    let byte = bit / 8
+    let shift = bit % 8
+    bytes[byte] |= UInt8((v << shift) & 255)
+    if byte + 1 < bytes.count { bytes[byte + 1] |= UInt8((v << shift) >> 8) }
+  }
+  return Data(bytes)
+}
 
 struct RichText: View {
   let value: J
@@ -84,6 +145,8 @@ struct MessageContent: View {
             .ultraThinMaterial)
         } else if let url, url.pathExtension == "tgs" {
           AnimatedSticker(url: url).frame(width: 240, height: 240)
+        } else if let player {
+          VideoPlayer(player: player).frame(width: 240, height: 240)
         } else if let url, let image = NSImage(contentsOf: url) {
           AnimatedImage(image: image).frame(maxWidth: 320, maxHeight: 300).onTapGesture {
             viewer = true
@@ -193,6 +256,9 @@ struct MessageContent: View {
           "messageVideo", "messageVideoNote", "messageAnimation", "messageVoiceNote",
           "messageAudio",
         ].contains(content.type), let url {
+          await preparePlayer(url)
+        }
+        if content.type == "messageSticker", let url, url.pathExtension == "webm" {
           await preparePlayer(url)
         }
       } else if shouldAutoDownload {
