@@ -83,6 +83,8 @@ jobs:
         run: bash build/macos/ffmpeg.sh
       - name: Build, sign and verify DMG
         run: bash build/macos/package.sh
+      - name: Test packaged native engines and media conversion
+        run: python3 build/macos/test-bundle.py
       - name: Launch packaged desktop without connecting an account
         env:
           TELESIMPLE_HOME: ${{ runner.temp }}/telesimple-smoke

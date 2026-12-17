@@ -167,6 +167,7 @@ pub async fn start(
    let _=r.call("subscribeReceive",json!({"account":number})).await;let _=r.call("sendSyncRequest",json!({"account":number})).await;
    let contacts=r.call("listContacts",json!({"account":number,"detailed":true})).await?;
    for c in contacts.as_array().into_iter().flatten(){let jid=user(s(c,"number"),s(c,"uuid"));if !s(c,"uuid").is_empty()&&!s(c,"number").is_empty(){engine.apply_linked(&account,json!({"t":"lid_map","maps":[{"pn":jid,"lid":format!("{}@lid",s(c,"uuid"))}]}))}let name=if s(c,"name").is_empty(){format!("{} {}",s(&c["profile"],"givenName"),s(&c["profile"],"familyName"))}else{s(c,"name").into()};engine.apply_linked(&account,json!({"t":"contact","jid":jid,"full_name":name.trim()}));}
+   if let Ok(groups)=call(&engine,&account,&r,"groups",json!({})).await{let mut groups=groups;groups["t"]=json!("groups");engine.apply_linked(&account,groups);}
    Ok::<_,anyhow::Error>(())
   }.await;
         if let Err(e) = result {
@@ -381,6 +382,11 @@ pub async fn call(e: &Engine, a: &str, c: &Arc<RpcChild>, cmd: &str, args: Value
             gs.first().cloned().context("Group unavailable")?
         });
     }
+    if cmd == "blocklist" {
+        return Ok(
+            json!({"jids":result.as_array().into_iter().flatten().map(|c|user(s(c,"number"),s(c,"uuid"))).collect::<Vec<_>>()}),
+        );
+    }
     if cmd == "avatar" {
         std::fs::write(s(&args, "path"), B64.decode(s(&result, "data"))?)?;
         return Ok(json!({"path":s(&args,"path")}));
@@ -472,7 +478,9 @@ fn on_data(e: &Engine, a: &str, d: &Value, chat: &str, sender: &str, outgoing: b
     if stamp == 0 {
         return;
     }
-    let mut base = json!({"t":"msg","chat":chat,"sender":sender,"from_me":outgoing,"id":stamp.to_string(),"ts":stamp/1000,"push_name":name,"text":s(d,"message"),"kind":"text","expiration":n(d,"expiresInSeconds"),"reply_to":n(&d["quote"],"id").to_string()});
+    let mut base = json!({"t":"msg","chat":chat,"sender":sender,"from_me":outgoing,"id":stamp.to_string(),"ts":stamp/1000,"push_name":name,"text":s(d,"message"),"kind":"text","expiration":n(d,"expiresInSeconds"),"reply_to":if n(&d["quote"],"id")>0{n(&d["quote"],"id").to_string()}else{String::new()}});
+    let entities=d["textStyles"].as_array().into_iter().flatten().filter_map(|v|{let kind=match s(v,"style"){"BOLD"=>"Bold","ITALIC"=>"Italic","STRIKETHROUGH"=>"Strikethrough","MONOSPACE"=>"Code",_=>return None};Some(json!({"@type":"textEntity","offset":n(v,"start"),"length":n(v,"length"),"type":{"@type":format!("textEntityType{kind}")}}))}).collect::<Vec<_>>();
+    base["_formatted"] = json!({"@type":"formattedText","text":s(d,"message"),"entities":entities});
     for (field, kind, target) in [
         ("reaction", "reaction", "targetSentTimestamp"),
         ("remoteDelete", "revoke", "targetTimestamp"),

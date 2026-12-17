@@ -9,6 +9,7 @@ struct RootView: View {
   @State private var showSettings = false
   @State private var showNew = false
   @State private var showSearch = false
+  @State private var showCalls = false
   @State private var passcode = ""
   @State private var wrongCode = false
   var body: some View {
@@ -64,6 +65,8 @@ struct RootView: View {
             List(selection: $store.selected) {
               ForEach(store.visibleChats) { c in
                 ChatRow(chat: c).tag(c.id).contextMenu { ChatMenu(chat: c) }
+                  .onDrag { NSItemProvider(object: c.id as NSString) }
+                  .onDrop(of: [UTType.text], delegate: ChatReorderDelegate(store: store, target: c))
               }
               Button(store.archive ? "Back to chats" : "Archived chats") { store.archive.toggle() }
                 .buttonStyle(.plain).foregroundStyle(.secondary)
@@ -82,6 +85,11 @@ struct RootView: View {
               } label: {
                 Image(systemName: "square.and.pencil")
               }.help("New message")
+              Button {
+                showCalls = true
+              } label: {
+                Image(systemName: "phone")
+              }.help("Call history")
             }.buttonStyle(.borderless).padding(12)
           }.navigationSplitViewColumnWidth(min: 260, ideal: 320, max: 450)
         } detail: {
@@ -115,13 +123,20 @@ struct RootView: View {
     }
     .frame(minWidth: 880, minHeight: 600)
     .tint(store.accent).preferredColorScheme(store.appearance)
+    .font(
+      .system(
+        size: CGFloat(
+          store.settings["fontSize"].integer == 0 ? 14 : store.settings["fontSize"].integer))
+    )
     .sheet(isPresented: $showAdd) { AccountChoice().padding(40).frame(width: 520) }
     .sheet(isPresented: $showSettings) { SettingsView().frame(width: 800, height: 650) }
     .sheet(isPresented: $showNew) { NewConversationView().frame(width: 560, height: 520) }
     .sheet(isPresented: $showSearch) { SearchView().frame(width: 700, height: 580) }
+    .sheet(isPresented: $showCalls) { CallHistoryView().frame(width: 600, height: 550) }
     .alert(
       "TeleSimple",
-      isPresented: Binding(get: { store.error != nil }, set: { if !$0 { store.error = nil } })
+      isPresented: Binding(
+        get: { store.error != nil && !store.locked }, set: { if !$0 { store.error = nil } })
     ) {
       Button("OK") { store.error = nil }
     } message: {
@@ -378,8 +393,8 @@ struct ChatRow: View {
           }
           Spacer()
           Text(
-            Date(timeIntervalSince1970: Double(chat.value["last_message"]["date"].integer)),
-            style: .time
+            store.time(
+              Date(timeIntervalSince1970: Double(chat.value["last_message"]["date"].integer)))
           ).font(.caption2).foregroundStyle(.secondary)
         }
         HStack {

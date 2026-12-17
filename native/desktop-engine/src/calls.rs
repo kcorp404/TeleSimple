@@ -63,12 +63,25 @@ unsafe extern "C" fn frames(
     _: *mut ntg_instance,
     user: i64,
     mode: ntg_stream_mode,
-    _: ntg_stream_device,
+    device: ntg_stream_device,
     frames: *const ntg_frame,
     len: usize,
     context: *mut std::ffi::c_void,
 ) {
-    if frames.is_null() || len == 0 {
+    if frames.is_null() || len == 0 || (device != 2 && device != 3) {
+        return;
+    }
+    use std::sync::atomic::{AtomicI64, Ordering};
+    static LAST_LOCAL: AtomicI64 = AtomicI64::new(0);
+    static LAST_REMOTE: AtomicI64 = AtomicI64::new(0);
+    let last = if mode == 0 { &LAST_LOCAL } else { &LAST_REMOTE };
+    let stamp = crate::now();
+    let prior = last.load(Ordering::Relaxed);
+    if stamp - prior < 83
+        || last
+            .compare_exchange(prior, stamp, Ordering::Relaxed, Ordering::Relaxed)
+            .is_err()
+    {
         return;
     }
     let f = &*frames;

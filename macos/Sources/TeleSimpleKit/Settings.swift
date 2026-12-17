@@ -129,6 +129,18 @@ struct SettingsView: View {
   }
   var notifications: some View {
     Group {
+      TextField(
+        "Quick reactions (space separated)",
+        text: Binding(
+          get: {
+            let saved = store.settings["reactions-" + store.platform].items.map(\.text)
+            return (saved.isEmpty ? ["👍", "❤️", "😂", "😮", "😢", "🙏"] : saved).joined(separator: " ")
+          },
+          set: {
+            store.set(
+              "reactions-" + store.platform,
+              .array($0.split(separator: " ").map { J.string(String($0)) }))
+          }))
       Toggle("Desktop notifications", isOn: flag("notifications", default: true))
       Toggle("Show message previews", isOn: flag("previews", default: true))
       Toggle("Play notification sounds", isOn: flag("sounds", default: true))

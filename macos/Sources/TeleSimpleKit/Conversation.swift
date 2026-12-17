@@ -1,5 +1,7 @@
 import AppKit
+
 import SwiftUI
+
 import UniformTypeIdentifiers
 
 struct ConversationView: View {
@@ -30,6 +32,17 @@ struct ConversationView: View {
   @FocusState private var composerFocus: Bool
   var history: [Message] { search && !query.isEmpty ? results : store.messages[chat.id] ?? [] }
   var isTelegram: Bool { store.account(chat.account)["platform"].text == "telegram" }
+  var unreadStart: Int64? {
+    let count = store.initialUnread[chat.id] ?? 0
+    return count > 0 ? history.filter { !$0.outgoing }.suffix(count).first?.id : nil
+  }
+  func chooseReply(_ direction: Int) {
+    guard !history.isEmpty else { return }
+    let current = reply.flatMap { m in history.firstIndex { $0.id == m.id } } ?? history.count
+    let index = min(history.count - 1, max(0, current + direction))
+    reply = history[index]
+    edit = nil
+  }
   var body: some View {
     VStack(spacing: 0) {
       HStack(spacing: 12) {
@@ -124,6 +137,10 @@ struct ConversationView: View {
                 Text(m.date, style: .date).font(.caption).foregroundStyle(.secondary).padding(
                   .vertical, 10)
               }
+              if m.id == unreadStart {
+                Text("Unread messages").font(.caption.bold()).foregroundStyle(store.accent).padding(
+                  .vertical, 8)
+              }
               MessageRow(
                 message: m, selected: selection.contains(m.id),
                 reply: {
@@ -149,9 +166,16 @@ struct ConversationView: View {
               )
               .id(m.id)
             }
+            if store.focusedMessage != nil {
+              Button("Load newer messages") {
+                Task { await store.history(chat, older: false, newer: true) }
+              }.font(.caption).padding(8)
+            }
             Color.clear.frame(height: 1).id("bottom")
           }.padding(16)
-        }.onChange(of: store.messages[chat.id]?.last?.id) { _, _ in
+        }.background(Color(nsColor: .windowBackgroundColor)).onChange(
+          of: store.messages[chat.id]?.last?.id
+        ) { _, _ in
           if !search { proxy.scrollTo("bottom", anchor: .bottom) }
         }
         .onChange(of: store.focusedMessage) { _, id in
@@ -317,12 +341,23 @@ struct ConversationView: View {
                 "sendChatAction", ["chat_id": .int(chat.number), "action": td("chatActionTyping")],
                 account: chat.account)
             }
-            .onKeyPress(.upArrow) {
+            .onKeyPress(.upArrow, phases: .down) { press in
+              if press.modifiers.contains(.control) {
+                chooseReply(-1)
+                return .handled
+              }
               if text.isEmpty,
                 let last = history.last(where: { $0.outgoing && $0.content.type == "messageText" })
               {
                 edit = last
                 text = last.text["text"].text
+                return .handled
+              }
+              return .ignored
+            }
+            .onKeyPress(.downArrow, phases: .down) { press in
+              if press.modifiers.contains(.control) {
+                chooseReply(1)
                 return .handled
               }
               return .ignored
@@ -480,7 +515,9 @@ struct MessageRow: View {
         }
         if message.value["reply_to"] != .null {
           Button {
-            store.focusedMessage = message.value["reply_to"]["message_id"].integer
+            if let chat = store.chats["\(message.account):\(message.chat)"] {
+              store.jump(message.value["reply_to"]["message_id"].integer, chat: chat)
+            }
           } label: {
             HStack {
               Image(systemName: "arrowshape.turn.up.left")
@@ -519,7 +556,7 @@ struct MessageRow: View {
             Image(systemName: "eye")
             Text(String(message.value["interaction_info"]["view_count"].integer))
           }
-          Text(message.date, style: .time)
+          Text(store.time(message.date))
           if message.outgoing {
             Image(
               systemName: message.value["sending_state"].type == "messageSendingStateFailed"
@@ -531,7 +568,7 @@ struct MessageRow: View {
         }.font(.caption2).foregroundStyle(.secondary).frame(
           maxWidth: .infinity, alignment: .trailing)
       }.padding(11).frame(maxWidth: 520, alignment: .leading).background(
-        message.outgoing ? store.accent.opacity(0.13) : Color(nsColor: .controlBackgroundColor),
+        message.outgoing ? bubble : Color(nsColor: .controlBackgroundColor),
         in: RoundedRectangle(cornerRadius: 14)
       )
       .overlay(
@@ -551,10 +588,30 @@ struct MessageRow: View {
       }.padding(20)
     }
   }
+  @Environment(\.colorScheme) private var scheme
+  var bubble: Color {
+    let colors: [String: (Double, Double, Double)] = [
+      "blue": (0.05, 0.45, 0.95), "green": (0.15, 0.65, 0.35), "purple": (0.6, 0.3, 0.85),
+      "pink": (0.9, 0.25, 0.55), "orange": (0.95, 0.5, 0.1), "red": (0.85, 0.2, 0.2),
+    ]
+    let c = colors[store.settings["accent"].text] ?? colors["blue"]!
+    let base = scheme == .dark ? 0.12 : 1.0
+    let amount = scheme == .dark ? 0.3 : 0.13
+    return Color(
+      red: base * (1 - amount) + c.0 * amount, green: base * (1 - amount) + c.1 * amount,
+      blue: base * (1 - amount) + c.2 * amount)
+  }
+  var quickReactions: [String] {
+    let saved = store.settings["reactions-" + store.account(message.account)["platform"].text].items
+      .map(\.text)
+    return saved.isEmpty ? ["👍", "❤️", "😂", "😮", "😢", "🙏"] : saved
+  }
   var isRead: Bool {
     let c = store.chats["\(message.account):\(message.chat)"]
-    return message.id <= (c?.value["last_read_outbox_message_id"].integer ?? 0)
-      || message.value["_raw"]["_receipt"].text == "read"
+    return
+      (store.account(message.account)["platform"].text == "telegram"
+      && message.id <= (c?.value["last_read_outbox_message_id"].integer ?? 0))
+      || ["read", "played"].contains(message.value["_raw"]["_receipt"].text)
   }
   @ViewBuilder var menu: some View {
     Button("Reply", action: reply)
@@ -566,7 +623,7 @@ struct MessageRow: View {
     Button("Forward…", action: forward)
     Button(selected ? "Deselect" : "Select", action: toggleSelect)
     Menu("React") {
-      ForEach(["👍", "❤️", "😂", "😮", "😢", "🙏"], id: \.self) { emoji in Button(emoji) { react(emoji) }
+      ForEach(quickReactions, id: \.self) { emoji in Button(emoji) { react(emoji) }
       }
       Button("Any emoji…") { showReaction = true }
     }

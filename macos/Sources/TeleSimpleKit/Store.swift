@@ -40,6 +40,7 @@ import UserNotifications
   }
   var draftTasks: [String: Task<Void, Never>] = [:]
   var loading = Set<String>()
+  var initialUnread: [String: Int] = [:]
   var lastActivity = Date()
   private var timer: Timer?
   var current: Chat? { selected.flatMap { chats[$0] } }
@@ -56,6 +57,12 @@ import UserNotifications
     case "red": return .red
     default: return .blue
     }
+  }
+  func time(_ date: Date) -> String {
+    let f = DateFormatter()
+    f.locale = Locale.current
+    f.dateFormat = settings["clock24"].flag ? "HH:mm" : "h:mm a"
+    return f.string(from: date)
   }
   func account(_ id: String) -> J { accounts.first { $0["id"].text == id } ?? .null }
   var visibleChats: [Chat] {
@@ -171,6 +178,15 @@ import UserNotifications
         else { return }
         _ = try? await engine.call("account.stop", account: a)
         await start(a)
+      }
+      return
+    }
+    if kind == "pollChanged" {
+      let a = event["account"].text
+      Task {
+        _ = try? await request(
+          "refreshPoll", ["chat_id": event["chat_id"], "message_id": event["message_id"]],
+          account: a)
       }
       return
     }
@@ -363,6 +379,7 @@ import UserNotifications
     if let old = current {
       command("closeChat", ["chat_id": .int(old.number)], account: old.account)
     }
+    initialUnread[chat.id] = Int(chat.unread)
     selected = chat.id
     active = chat.account
     if isFixture { return }
@@ -374,7 +391,7 @@ import UserNotifications
       read(chat.id)
     }
   }
-  func history(_ chat: Chat, older: Bool, topic: Int64 = 0) async {
+  func history(_ chat: Chat, older: Bool, topic: Int64 = 0, newer: Bool = false) async {
     guard !loading.contains(chat.id) else { return }
     loading.insert(chat.id)
     defer { loading.remove(chat.id) }
@@ -383,8 +400,11 @@ import UserNotifications
         "getChatHistory",
         [
           "chat_id": .int(chat.number),
-          "from_message_id": .int(older ? (self.messages[chat.id]?.first?.id ?? 0) : 0),
-          "offset": 0, "limit": 50, "only_local": false,
+          "from_message_id": .int(
+            older
+              ? (self.messages[chat.id]?.first?.id ?? 0)
+              : newer ? (self.messages[chat.id]?.last?.id ?? 0) : 0),
+          "offset": .int(newer ? -25 : 0), "limit": 50, "only_local": false,
         ], account: chat.account)
       self.merge(
         result["messages"].items.map { Message(account: chat.account, value: $0) }, into: chat.id)
@@ -404,6 +424,24 @@ import UserNotifications
           "chat_id": .int(c.number), "message_ids": .array(ids), "force_read": true,
           "source": td("messageSourceChatHistory"),
         ], account: c.account)
+    }
+  }
+  func jump(_ id: Int64, chat: Chat) {
+    Task {
+      await perform {
+        if !(messages[chat.id] ?? []).contains(where: { $0.id == id }) {
+          let result = try await request(
+            "getChatHistory",
+            [
+              "chat_id": .int(chat.number), "from_message_id": .int(id), "offset": -25, "limit": 50,
+              "only_local": false,
+            ], account: chat.account)
+          merge(
+            result["messages"].items.map { Message(account: chat.account, value: $0) },
+            into: chat.id)
+        }
+        focusedMessage = id
+      }
     }
   }
   func draft(_ text: String, chat: Chat) {
@@ -584,8 +622,11 @@ import UserNotifications
     do {
       let v = try await engine.call("td.execute", args: td("getOption", ["name": "version"]))
       guard !v["value"].text.isEmpty else { throw AppFailure.message("TDLib version check failed") }
-      let manifest = Bundle.module.url(
-        forResource: "parity", withExtension: "json", subdirectory: "Resources")!
+      guard
+        let manifest = Bundle.main.url(forResource: "parity", withExtension: "json")
+          ?? Bundle.module.url(
+            forResource: "parity", withExtension: "json", subdirectory: "Resources")
+      else { throw AppFailure.message("The application manifest is missing") }
       _ = try J.parse(Data(contentsOf: manifest))
       let protocolValue = try await engine.call("calls", args: .object(["command": "protocol"]))
       guard !protocolValue["library_versions"].items.isEmpty else {

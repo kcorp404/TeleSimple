@@ -91,7 +91,11 @@ pub fn file(m: &Value) -> Value {
     json!({"@type":"file","id":file_id(m),"size":n(m,"size"),"expected_size":n(m,"size"),"local":{"path":path,"can_be_downloaded":true,"is_downloading_completed":!path.is_empty(),"is_downloading_active":false,"downloaded_size":if path.is_empty(){0}else{n(m,"size")}},"remote":{"id":s(m,"blob"),"is_uploading_completed":true}})
 }
 pub fn message(m: &Value) -> Value {
-    let caption = markup(s(m, "caption"));
+    let caption = if m["_formatted"].is_object() {
+        m["_formatted"].clone()
+    } else {
+        markup(s(m, "caption"))
+    };
     let f = file(m);
     let text = if m["_formatted"].is_object() {
         m["_formatted"].clone()
@@ -126,8 +130,17 @@ pub fn message(m: &Value) -> Value {
             json!({"@type":"messageLocation","location":{"latitude":m["lat"],"longitude":m["lon"]},"live_period":n(m,"live_period")})
         }
         "poll" => {
-            let options=m["poll_options"].as_array().cloned().unwrap_or_default().iter().map(|v|json!({"text":formatted(v.as_str().unwrap_or("")),"voter_count":0,"is_chosen":false})).collect::<Vec<_>>();
-            json!({"@type":"messagePoll","poll":{"id":id(s(m,"id")),"question":formatted(s(m,"text")),"options":options,"total_voter_count":0,"type":{"@type":"pollTypeRegular","allow_multiple_answers":b(m,"poll_multi")}}})
+            let results = m["_poll_results"].as_array().cloned().unwrap_or_default();
+            let chosen = m["_chosen"].as_array().cloned().unwrap_or_default();
+            let options=m["poll_options"].as_array().cloned().unwrap_or_default().iter().map(|v|{let voters=results.iter().find(|r|r["name"]==*v).and_then(|r|r["voters"].as_array()).map(Vec::len).unwrap_or(0);json!({"text":formatted(v.as_str().unwrap_or("")),"voter_count":voters,"is_chosen":chosen.contains(v)})}).collect::<Vec<_>>();
+            let total = results
+                .iter()
+                .filter_map(|r| r["voters"].as_array())
+                .flatten()
+                .filter_map(Value::as_str)
+                .collect::<std::collections::BTreeSet<_>>()
+                .len();
+            json!({"@type":"messagePoll","poll":{"id":id(s(m,"id")),"question":formatted(s(m,"text")),"options":options,"total_voter_count":total,"type":{"@type":"pollTypeRegular","allow_multiple_answers":b(m,"poll_multi")}}})
         }
         "call" => {
             json!({"@type":"messageCall","is_video":b(m,"video"),"duration":n(m,"duration"),"discard_reason":{"@type":if s(m,"result")=="missed"{"callDiscardReasonMissed"}else{"callDiscardReasonDisconnected"}}})
@@ -168,12 +181,18 @@ pub fn chat(jid: &str, c: &Value, messages: &[Value]) -> Value {
     } else {
         (end - now() / 1000).clamp(0, i32::MAX as i64)
     };
-    let title = if s(c, "name").is_empty() {
+    let title = if !s(c, "_saved_name").is_empty() {
+        s(c, "_saved_name")
+    } else if s(c, "name").is_empty() {
         jid.split('@').next().unwrap_or(jid)
     } else {
         s(c, "name")
     };
-    let order = (last.map(|m| n(m, "ts")).unwrap_or(n(c, "ts"))).max(1);
+    let order = if b(c, "pinned") && n(c, "_pin_order") > 0 {
+        n(c, "_pin_order")
+    } else {
+        (last.map(|m| n(m, "ts")).unwrap_or(n(c, "ts"))).max(1)
+    };
     json!({"@type":"chat","id":chat_id(jid),"title":title,"_jid":jid,"type":if jid.ends_with("@g.us"){json!({"@type":"chatTypeBasicGroup","basic_group_id":chat_id(jid)})}else{json!({"@type":"chatTypePrivate","user_id":id(jid)})},"positions":[{"list":{"@type":if b(c,"archived"){"chatListArchive"}else{"chatListMain"}},"order":order,"is_pinned":b(c,"pinned")}],"notification_settings":{"mute_for":mute,"use_default_mute_for":false},"unread_count":n(c,"unread"),"is_marked_as_unread":b(c,"marked_unread"),"last_message":last.map(message),"draft_message":c["draft"],"permissions":{"can_send_basic_messages":!b(c,"read_only"),"can_send_photos":!b(c,"read_only")},"message_auto_delete_time":n(c,"ephemeral")})
 }
 pub fn merge_message(list: &mut Vec<Value>, mut incoming: Value) {
@@ -183,7 +202,15 @@ pub fn merge_message(list: &mut Vec<Value>, mut incoming: Value) {
     if let Some(old) = list.iter_mut().find(|m| s(m, "id") == s(&incoming, "id")) {
         let incoming_reactions = incoming["_reactions"].clone();
         // A sent echo can be less complete than the local upload. Retain its identity and media.
-        for key in ["_id", "_local", "_reactions", "_pending_reactions"] {
+        for key in [
+            "_id",
+            "_local",
+            "_reactions",
+            "_pending_reactions",
+            "_votes",
+            "_poll_results",
+            "_chosen",
+        ] {
             if !old[key].is_null() {
                 incoming[key] = old[key].clone()
             }
@@ -193,6 +220,21 @@ pub fn merge_message(list: &mut Vec<Value>, mut incoming: Value) {
         }
         for key in ["caption", "blob", "mime", "file_name"] {
             if s(&incoming, key).is_empty() && !s(old, key).is_empty() {
+                incoming[key] = old[key].clone()
+            }
+        }
+        for key in ["width", "height", "seconds", "size"] {
+            if n(&incoming, key) == 0 && n(old, key) > 0 {
+                incoming[key] = old[key].clone()
+            }
+        }
+        for key in ["thumb", "waveform"] {
+            if s(&incoming, key).is_empty() {
+                incoming[key] = old[key].clone()
+            }
+        }
+        if n(old, "edit_date") > n(&incoming, "edit_date") {
+            for key in ["text", "caption", "edit_date", "_formatted"] {
                 incoming[key] = old[key].clone()
             }
         }
@@ -220,6 +262,30 @@ pub fn reaction(message: &mut Value, r: &Value, canonical_sender: &str) {
     let mut r = r.clone();
     r["timestamp_ms"] = json!(stamp);
     message["_reactions"][key] = r;
+}
+pub fn poll_vote(message: &mut Value, vote: &Value, sender: &str) {
+    if !message["_votes"].is_object() {
+        message["_votes"] = json!({})
+    }
+    let stamp = n(vote, "ts") * 1000;
+    let prior = &message["_votes"][sender];
+    if n(prior, "timestamp_ms") > stamp {
+        return;
+    }
+    message["_votes"][sender] = json!({"voter":sender,"payload":s(vote,"enc_payload"),"iv":s(vote,"enc_iv"),"timestamp_ms":stamp});
+}
+pub fn edit_message(message: &mut Value, edit: &Value) {
+    if n(edit, "ts") < n(message, "edit_date") {
+        return;
+    }
+    let key = if s(message, "kind") == "text" {
+        "text"
+    } else {
+        "caption"
+    };
+    message[key] = edit["text"].clone();
+    message["edit_date"] = edit["ts"].clone();
+    message.as_object_mut().unwrap().remove("_formatted");
 }
 #[cfg(test)]
 mod tests {

@@ -1,7 +1,6 @@
 <Solution>
   <Folder Name="/src/">
     <Project Path="src/TeleSimple.Core/TeleSimple.Core.csproj" />
-    <Project Path="src/TeleSimple.Desktop/TeleSimple.Desktop.csproj" />
   </Folder>
   <Folder Name="/src/TeleSimple.App/">
     <Project Path="src/TeleSimple.App/TeleSimple.csproj" />

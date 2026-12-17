@@ -90,7 +90,11 @@ impl Td {
             if p.is_null() {
                 return Ok(Value::Null);
             }
-            Ok(serde_json::from_slice(CStr::from_ptr(p).to_bytes())?)
+            let result: Value = serde_json::from_slice(CStr::from_ptr(p).to_bytes())?;
+            if crate::s(&result, "@type") == "error" {
+                anyhow::bail!("{}", crate::s(&result, "message"))
+            }
+            Ok(result)
         }
     }
 }

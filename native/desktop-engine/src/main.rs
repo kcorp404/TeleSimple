@@ -28,11 +28,16 @@ pub fn s<'a>(v: &'a Value, k: &str) -> &'a str {
 }
 pub fn n(v: &Value, k: &str) -> i64 {
     v[k].as_i64()
+        .or_else(|| v[k].as_u64().map(|n| n.min(i64::MAX as u64) as i64))
         .or_else(|| v[k].as_str().and_then(|s| s.parse().ok()))
         .unwrap_or(0)
 }
 pub fn b(v: &Value, k: &str) -> bool {
     v[k].as_bool().unwrap_or(false)
+}
+fn result_with_type(mut result: Value, t: &str) -> Value {
+    result["t"] = json!(t);
+    result
 }
 pub fn now() -> i64 {
     SystemTime::now()
@@ -164,8 +169,13 @@ impl Engine {
                         engine.apply_linked(&a, event);
                         if connected {
                             let r = rpc.clone();
+                            let e = engine.clone();
+                            let account = a.clone();
                             tokio::spawn(async move {
                                 let _ = r.call("sync_chat_state", json!({"snapshot":true})).await;
+                                if let Ok(result) = r.call("groups", json!({})).await {
+                                    e.apply_linked(&account, result_with_type(result, "groups"));
+                                }
                             });
                         }
                     }
@@ -379,6 +389,8 @@ impl Engine {
                     c.args([
                         "-c:v",
                         "h264_videotoolbox",
+                        "-allow_sw",
+                        "1",
                         "-c:a",
                         "aac",
                         "-pix_fmt",

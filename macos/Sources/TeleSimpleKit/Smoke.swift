@@ -8,6 +8,7 @@ extension Store {
     let a = "fixture"
     accounts = [.object(["id": .string(a), "platform": "whatsapp", "name": "Mac verification"])]
     active = a
+    connection[a] = "Ready"
     auth[a] = td("authorizationStateReady")
     settings["autoDownload"] = false
     let stamp = Int64(Date().timeIntervalSince1970)
@@ -86,6 +87,7 @@ extension Store {
         ]),
       ])
     merge([Message(account: a, value: text), Message(account: a, value: photo)], into: chat.id)
+    patch(chat.id, ["last_message": photo])
     try await Task.sleep(nanoseconds: 300_000_000)
     selected = chat.id
     try await Task.sleep(nanoseconds: 500_000_000)
@@ -95,10 +97,22 @@ extension Store {
     guard let view = NSApp.windows.first(where: { $0.isVisible })?.contentView else {
       throw AppFailure.message("The native conversation window did not open")
     }
+    NSApp.activate(ignoringOtherApps: true)
+    if let window = view.window { window.makeKeyAndOrderFront(nil) }
     for theme in ["light", "dark"] {
       settings["theme"] = .string(theme)
       try await Task.sleep(nanoseconds: 300_000_000)
       view.layoutSubtreeIfNeeded()
+      if let window = view.window {
+        let capture = Process()
+        capture.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+        capture.arguments = [
+          "-x", "-l", String(window.windowNumber),
+          path.replacingOccurrences(of: ".png", with: "-\(theme)-window.png"),
+        ]
+        try? capture.run()
+        capture.waitUntilExit()
+      }
       guard let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else {
         throw AppFailure.message("Could not capture native window")
       }
