@@ -4,7 +4,8 @@ import XCTest
 
 final class ModelTests: XCTestCase {
   @MainActor func testCallClosureIsTerminalForLatePendingUpdates() {
-    let controller = CallController(store: Store())
+    let store = Store()
+    let controller = CallController(store: store)
     let ended = td("call", ["id": 1, "user_id": 42, "state": td("callStateDiscarded")])
     controller.update("account", ended)
     controller.update(
