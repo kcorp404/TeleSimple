@@ -3,6 +3,23 @@ import XCTest
 @testable import TeleSimpleKit
 
 final class ModelTests: XCTestCase {
+  @MainActor func testCallClosureIsTerminalForLatePendingUpdates() {
+    let controller = CallController(store: Store())
+    let ended = td("call", ["id": 1, "user_id": 42, "state": td("callStateDiscarded")])
+    controller.update("account", ended)
+    controller.update(
+      "account", td("call", ["id": 1, "user_id": 42, "state": td("callStatePending")]))
+    XCTAssertEqual(controller.value["state"].type, "callStateDiscarded")
+    XCTAssertEqual(controller.phase, "Call ended")
+  }
+  @MainActor func testNativeCallCallbacksCannotCrossParticipants() {
+    let store = Store()
+    let controller = CallController(store: store)
+    controller.value = td("call", ["id": 1, "user_id": 42])
+    controller.native(.object(["event": "callConnection", "user_id": 43, "state": 1]))
+    XCTAssertEqual(controller.phase, "")
+    XCTAssertNil(controller.started)
+  }
   @MainActor func testContactRecordsStayOutOfTheConversationList() {
     let store = Store()
     store.active = "a"

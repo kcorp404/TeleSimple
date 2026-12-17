@@ -1114,6 +1114,59 @@ fn json_with(v: &Value, key: &str, value: Value) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[tokio::test]
+    async fn sent_photo_echo_and_reaction_reconcile_through_stdio() {
+        let e = Engine::fixture();
+        let j = "peer@s.whatsapp.net";
+        let a = "account";
+        e.apply_linked(
+            a,
+            json!({"t":"connected","me":"me@s.whatsapp.net","name":"Me"}),
+        );
+        e.update_chat(a, j, json!({"name":"Peer"}));
+        let path = e.root.join("photo.jpg");
+        std::fs::write(&path, b"fixture").unwrap();
+        let script = r#"import sys,json,time
+for line in sys.stdin:
+ c=json.loads(line)
+ assert c['cmd']=='send_media' and c['kind']=='image'
+ print(json.dumps({'t':'msg','chat':c['chat'],'id':'photo-id','kind':'image','from_me':True,'sender':'me@s.whatsapp.net','ts':1}),flush=True)
+ print(json.dumps({'t':'msg','chat':c['chat'],'id':'reaction-id','kind':'reaction','target':'photo-id','sender':c['chat'],'emoji':'❤️','timestamp_ms':20}),flush=True)
+ time.sleep(0.05)
+ print(json.dumps({'t':'resp','id':c['id'],'ok':True,'data':{'message_id':'photo-id','blob':'AQ=='}}),flush=True)
+"#;
+        let mut command =
+            tokio::process::Command::new(if cfg!(windows) { "python" } else { "python3" });
+        command.args(["-u", "-X", "utf8", "-c", script]);
+        let (child, mut events) = RpcChild::start(command, false).await.unwrap();
+        let engine = e.clone();
+        let reader = tokio::spawn(async move {
+            while let Some(event) = events.recv().await {
+                engine.apply_linked(a, event)
+            }
+        });
+        let response=e.linked_request(a,&child,"whatsapp",json!({"@type":"sendMessage","chat_id":chat_id(j),"input_message_content":{"@type":"inputMessagePhoto","photo":{"@type":"inputFileLocal","path":path},"caption":formatted("Photo caption")}})).await.unwrap();
+        assert_eq!(response["content"]["@type"], "messagePhoto");
+        for _ in 0..50 {
+            if e.messages(a, j)
+                .first()
+                .is_some_and(|m| m["_reactions"].as_object().is_some_and(|r| !r.is_empty()))
+            {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        let messages = e.messages(a, j);
+        assert_eq!(messages.len(), 1);
+        assert_eq!(messages[0]["_local"], path.to_string_lossy().as_ref());
+        assert_eq!(
+            message(&messages[0])["interaction_info"]["reactions"]["reactions"][0]["total_count"],
+            1
+        );
+        child.stop().await;
+        reader.abort();
+        std::fs::remove_dir_all(&e.root).unwrap();
+    }
     #[test]
     fn contacts_do_not_create_phantom_conversations() {
         let e = Engine::fixture();

@@ -1,4 +1,4 @@
-use anyhow::{Result, bail};
+use anyhow::{Context, Result, bail};
 use serde_json::{Value, json};
 use std::{
     collections::HashMap,
@@ -14,7 +14,7 @@ use tokio::{
 };
 
 pub struct RpcChild {
-    input: Mutex<ChildStdin>,
+    input: Mutex<Option<ChildStdin>>,
     child: Mutex<Child>,
     next: AtomicU64,
     pending: Arc<Mutex<HashMap<u64, oneshot::Sender<Value>>>>,
@@ -55,7 +55,7 @@ impl RpcChild {
         });
         Ok((
             Arc::new(Self {
-                input: Mutex::new(input),
+                input: Mutex::new(Some(input)),
                 child: Mutex::new(child),
                 next: AtomicU64::new(1),
                 pending,
@@ -79,10 +79,17 @@ impl RpcChild {
         if !payload.is_object() {
             payload = json!({"id":id,"cmd":name})
         }
-        {
-            let mut input = self.input.lock().await;
+        let sent = async {
+            let mut guard = self.input.lock().await;
+            let input = guard.as_mut().context("The messaging helper stopped")?;
             input.write_all(format!("{payload}\n").as_bytes()).await?;
             input.flush().await?;
+            Ok::<_, anyhow::Error>(())
+        }
+        .await;
+        if let Err(error) = sent {
+            self.pending.lock().await.remove(&id);
+            return Err(error);
         }
         let answer = match tokio::time::timeout(std::time::Duration::from_secs(900), rx).await {
             Ok(Ok(v)) => v,
@@ -114,7 +121,7 @@ impl RpcChild {
         }
     }
     pub async fn stop(&self) {
-        let _ = self.input.lock().await.shutdown().await;
+        drop(self.input.lock().await.take());
         let mut child = self.child.lock().await;
         if tokio::time::timeout(std::time::Duration::from_secs(5), child.wait())
             .await

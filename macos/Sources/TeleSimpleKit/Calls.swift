@@ -10,6 +10,10 @@ import SwiftUI
   @Published var video = false
   @Published var local: NSImage?
   @Published var remote: NSImage?
+  @Published var localRotation = 0.0
+  @Published var remoteRotation = 0.0
+  @Published var remoteMuted = false
+  @Published var remoteCameraOff = false
   @Published var duration = 0
   @Published var rating = 5
   var account = ""
@@ -20,8 +24,13 @@ import SwiftUI
   var timer: Timer?
   init(store: Store) { self.store = store }
   func native(_ e: J) {
-    guard let store else { return }
+    guard let store, value["id"].integer > 0, e["user_id"].integer == value["user_id"].integer
+    else { return }
     switch e["event"].text {
+    case "callRemoteMedia":
+      remoteMuted = e["muted"].flag
+      remoteCameraOff = e["camera_off"].flag
+      if remoteCameraOff { remote = nil }
     case "callSignal":
       store.command(
         "sendCallSignalingData", ["call_id": value["id"], "data": e["data"]], account: account)
@@ -31,7 +40,7 @@ import SwiftUI
           Int(e["state"].integer))
         ? ["Connecting", "Connected", "Failed", "Timed out", "Ended"][Int(e["state"].integer)]
         : "Connecting"
-      if e["state"].integer == 1 { started = Date() }
+      if e["state"].integer == 1 && started == nil { started = Date() }
     case "callFrame":
       guard let data = Data(base64Encoded: e["data"].text),
         let provider = CGDataProvider(data: data as CFData),
@@ -44,7 +53,13 @@ import SwiftUI
           intent: .defaultIntent)
       else { return }
       let image = NSImage(cgImage: cg, size: .zero)
-      if e["local"].flag { local = image } else { remote = image }
+      if e["local"].flag {
+        local = image
+        localRotation = Double(e["rotation"].integer) * 90
+      } else {
+        remote = image
+        remoteRotation = Double(e["rotation"].integer) * 90
+      }
     default: break
     }
   }
@@ -72,6 +87,10 @@ import SwiftUI
   func start(_ chat: Chat, video: Bool) async {
     guard let store else { return }
     await store.perform {
+      guard
+        !prepared && !connected
+          && !["callStatePending", "callStateExchangingKeys"].contains(value["state"].type)
+      else { throw AppFailure.message("End the current call before starting another") }
       try await permissions(video)
       self.video = video
       account = chat.account
@@ -91,8 +110,41 @@ import SwiftUI
   func update(_ a: String, _ v: J) {
     guard let store else { return }
     if v.type == "updateNewCallSignalingData" {
+      guard a == account, v["call_id"] == value["id"] else { return }
       Task { _ = try? await media("signal", ["data": v["data"]]) }
       return
+    }
+    if value["id"].integer > 0, a != account || v["id"] != value["id"],
+      ["callStatePending", "callStateExchangingKeys", "callStateReady"].contains(
+        value["state"].type)
+    {
+      if v["state"].type == "callStatePending" && !v["is_outgoing"].flag {
+        store.command(
+          "discardCall",
+          [
+            "call_id": v["id"], "is_disconnected": false, "duration": 0, "is_video": v["is_video"],
+            "connection_id": 0,
+          ], account: a)
+      }
+      return
+    }
+    let rank: [String: Int] = [
+      "callStatePending": 1, "callStateExchangingKeys": 2, "callStateReady": 3,
+      "callStateDiscarded": 4, "callStateError": 4,
+    ]
+    if a == account, v["id"] == value["id"],
+      (rank[value["state"].type] ?? 0) > (rank[v["state"].type] ?? 0)
+    {
+      return
+    }
+    if a != account || v["id"] != value["id"] {
+      local = nil
+      remote = nil
+      remoteMuted = false
+      remoteCameraOff = false
+      duration = 0
+      started = nil
+      muted = false
     }
     account = a
     value = v
@@ -123,6 +175,8 @@ import SwiftUI
     case "callStateDiscarded", "callStateError":
       phase = state.type == "callStateError" ? state["error"]["message"].text : "Call ended"
       timer?.invalidate()
+      timer = nil
+      started = nil
       Task { _ = try? await media("stop") }
       prepared = false
       connected = false
@@ -159,10 +213,16 @@ import SwiftUI
       await store.perform {
         try await permissions(video)
         let p = try await media("protocol")
-        _ = try await store.request(
-          "acceptCall", ["call_id": value["id"], "protocol": p], account: account)
         _ = try await media("prepare")
         prepared = true
+        do {
+          _ = try await store.request(
+            "acceptCall", ["call_id": value["id"], "protocol": p], account: account)
+        } catch {
+          _ = try? await media("stop")
+          prepared = false
+          throw error
+        }
       }
     }
   }
@@ -212,19 +272,31 @@ struct CallView: View {
   @ObservedObject var controller: CallController
   var body: some View {
     VStack(spacing: 20) {
-      Text(controller.phase).font(.title2)
+      Text(
+        controller.store?.chats.values.first(where: {
+          $0.account == controller.account
+            && $0.value["type"]["user_id"] == controller.value["user_id"]
+        })?.title ?? "Telegram call"
+      ).font(.title2.bold())
+      Text(controller.phase).foregroundStyle(.secondary)
+      if controller.remoteMuted {
+        Label("Contact’s microphone is muted", systemImage: "mic.slash").font(.caption)
+      }
       Text(String(format: "%02d:%02d", controller.duration / 60, controller.duration % 60))
         .monospacedDigit()
       ZStack(alignment: .bottomTrailing) {
         if let remote = controller.remote {
-          Image(nsImage: remote).resizable().scaledToFit()
+          Image(nsImage: remote).resizable().scaledToFit().rotationEffect(
+            .degrees(controller.remoteRotation))
         } else {
           Image(systemName: "person.crop.circle.fill").resizable().scaledToFit().foregroundStyle(
             .secondary
           ).padding(45)
         }
         if let local = controller.local {
-          Image(nsImage: local).resizable().scaledToFit().frame(width: 150, height: 100).background(
+          Image(nsImage: local).resizable().scaledToFit().rotationEffect(
+            .degrees(controller.localRotation)
+          ).frame(width: 150, height: 100).background(
             .black
           ).padding(8)
         }

@@ -59,6 +59,15 @@ unsafe extern "C" fn connection(
     let tx = &*(context as *const Out);
     let _ = tx.send(json!({"event":"callConnection","user_id":user,"state":state.state}));
 }
+unsafe extern "C" fn upgrade(
+    _: *mut ntg_instance,
+    user: i64,
+    state: ntg_media_state,
+    context: *mut std::ffi::c_void,
+) {
+    let tx = &*(context as *const Out);
+    let _=tx.send(json!({"event":"callRemoteMedia","user_id":user,"muted":state.muted,"camera_off":state.video_paused||state.video_stopped}));
+}
 unsafe extern "C" fn frames(
     _: *mut ntg_instance,
     user: i64,
@@ -112,6 +121,7 @@ impl Calls {
                 ctx,
             ))?;
             check(ntg_on_frames_callback(handle, Some(frames), ctx))?;
+            check(ntg_on_upgrade_callback(handle, Some(upgrade), ctx))?;
             Ok(c)
         }
     }
