@@ -1,4 +1,4 @@
-name: macOS DMG
+name: macOS Rust + Swift DMG
 
 on:
   push:
@@ -22,11 +22,19 @@ env:
 jobs:
   build:
     runs-on: macos-15
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - name: Confirm Apple silicon
         run: test "$(uname -m)" = arm64
+      - name: Compile and test native Swift frontend
+        run: |
+          set -o pipefail
+          mkdir -p test-results
+          swift test --package-path macos 2>&1 | tee test-results/swift.log
+          swift build --package-path macos -c release 2>&1 | tee test-results/swift-release.log
+      - name: Fetch verified native dependencies
+        run: python3 build/macos/fetch-native.py
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-apple-darwin
@@ -56,6 +64,19 @@ jobs:
           key: ${{ steps.native_cache.outputs.cache-primary-key }}
       - name: Test messaging core with macOS TDLib
         run: dotnet test tests/TeleSimple.Tests -c Release --logger 'trx;LogFileName=results.trx' --results-directory test-results
+      - name: Build and test Rust desktop engine
+        env:
+          NTGCALLS_LIB_DIR: ${{ github.workspace }}/artifacts/macos/native
+          DYLD_LIBRARY_PATH: ${{ github.workspace }}/artifacts/macos/native
+        run: |
+          cargo test --locked --manifest-path native/desktop-engine/Cargo.toml
+          cargo build --release --locked --manifest-path native/desktop-engine/Cargo.toml
+      - uses: actions/cache@v4
+        with:
+          path: artifacts/macos/ffmpeg/bin
+          key: macos-ffmpeg-opus-v1-${{ hashFiles('build/macos/ffmpeg.sh', 'native/ffmpeg/ffmpeg-8.1.1.sha256') }}
+      - name: Build LGPL media conversion tools
+        run: bash build/macos/ffmpeg.sh
       - name: Build, sign and verify DMG
         run: bash build/macos/package.sh
       - name: Launch packaged desktop without connecting an account
@@ -64,7 +85,7 @@ jobs:
         run: |
           python3 - <<'PY'
           import subprocess
-          subprocess.run(['artifacts/macos/stage/TeleSimple.app/Contents/MacOS/TeleSimple.Desktop', '--smoke-test'], check=True, timeout=45)
+          subprocess.run(['artifacts/macos/stage/TeleSimple.app/Contents/MacOS/TeleSimple', '--smoke-test'], check=True, timeout=45)
           PY
       - uses: actions/upload-artifact@v4
         with:

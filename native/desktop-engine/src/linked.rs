@@ -1,0 +1,804 @@
+//! Protocol adapters expose the same TDLib-shaped objects as Telegram. The raw network ID is
+//! retained separately: edits, reactions, sent echoes and downloads always address that ID.
+use crate::{Engine, b, child::RpcChild, model::*, n, now, s, signal};
+use anyhow::{Context, Result, bail};
+use serde_json::{Value, json};
+use std::sync::Arc;
+fn array(v: &Value, k: &str) -> Vec<Value> {
+    v[k].as_array().cloned().unwrap_or_default()
+}
+impl Engine {
+    fn canonical(&self, a: &str, j: &str) -> String {
+        self.vault
+            .lock()
+            .unwrap()
+            .state
+            .aliases
+            .get(a)
+            .and_then(|m| m.get(j))
+            .cloned()
+            .unwrap_or(j.into())
+    }
+    fn jid(&self, a: &str, c: i64) -> Result<String> {
+        self.vault
+            .lock()
+            .unwrap()
+            .state
+            .chats
+            .get(a)
+            .and_then(|cs| cs.keys().find(|j| chat_id(j) == c))
+            .cloned()
+            .context("Chat is not loaded")
+    }
+    fn messages(&self, a: &str, j: &str) -> Vec<Value> {
+        self.vault
+            .lock()
+            .unwrap()
+            .state
+            .messages
+            .get(a)
+            .and_then(|m| m.get(j))
+            .cloned()
+            .unwrap_or_default()
+    }
+    fn raw_message(&self, a: &str, j: &str, m: i64) -> Result<Value> {
+        self.messages(a, j)
+            .into_iter()
+            .find(|v| n(v, "_id") == m)
+            .context("Message is not available locally")
+    }
+    fn chat_value(&self, a: &str, j: &str) -> Value {
+        let v = self.vault.lock().unwrap();
+        let c = v
+            .state
+            .chats
+            .get(a)
+            .and_then(|cs| cs.get(j))
+            .cloned()
+            .unwrap_or(json!({}));
+        let ms = v
+            .state
+            .messages
+            .get(a)
+            .and_then(|m| m.get(j))
+            .cloned()
+            .unwrap_or_default();
+        chat(j, &c, &ms)
+    }
+    fn publish_chat(&self, a: &str, j: &str) {
+        self.emit(
+            a,
+            json!({"@type":"updateNewChat","chat":self.chat_value(a,j)}),
+        );
+    }
+    pub fn replay(&self, a: &str) {
+        let chats = self
+            .vault
+            .lock()
+            .unwrap()
+            .state
+            .chats
+            .get(a)
+            .cloned()
+            .unwrap_or_default();
+        for j in chats.keys() {
+            self.publish_chat(a, j)
+        }
+    }
+    fn update_chat(&self, a: &str, j: &str, fields: Value) {
+        let mut v = self.vault.lock().unwrap();
+        let c = v
+            .state
+            .chats
+            .entry(a.into())
+            .or_default()
+            .entry(j.into())
+            .or_insert(json!({}));
+        if let Some(o) = fields.as_object() {
+            for (k, value) in o {
+                c[k] = value.clone()
+            }
+        }
+        v.dirty = true;
+        drop(v);
+        self.publish_chat(a, j);
+    }
+    fn merge_alias(&self, a: &str, old: &str, new: &str) {
+        if old.is_empty() || new.is_empty() || old == new {
+            return;
+        }
+        let mut v = self.vault.lock().unwrap();
+        v.state
+            .aliases
+            .entry(a.into())
+            .or_default()
+            .insert(old.into(), new.into());
+        let chats = v.state.chats.entry(a.into()).or_default();
+        if let Some(c) = chats.remove(old) {
+            let dest = chats.entry(new.into()).or_insert(json!({}));
+            for (k, value) in c.as_object().into_iter().flatten() {
+                if dest[k].is_null() {
+                    dest[k] = value.clone()
+                }
+            }
+        }
+        let ms = v.state.messages.entry(a.into()).or_default();
+        if let Some(messages) = ms.remove(old) {
+            let dest = ms.entry(new.into()).or_default();
+            for mut m in messages {
+                m["chat"] = json!(new);
+                merge_message(dest, m)
+            }
+        }
+        for messages in ms.values_mut() {
+            for m in messages {
+                if s(m, "sender") == old {
+                    m["sender"] = json!(new)
+                }
+                if let Some(reactions) = m["_reactions"].as_object_mut() {
+                    if let Some(r) = reactions.remove(old) {
+                        if reactions.get(new).is_none_or(|existing| {
+                            existing["timestamp_ms"].as_i64().unwrap_or(0) <= n(&r, "timestamp_ms")
+                        }) {
+                            reactions.insert(new.into(), r);
+                        }
+                    }
+                }
+            }
+        }
+        v.dirty = true;
+        drop(v);
+        self.emit(
+            a,
+            json!({"@type":"updateDeleteChat","chat_id":chat_id(old)}),
+        );
+        self.publish_chat(a, new);
+    }
+    pub fn apply_linked(&self, a: &str, e: Value) {
+        match s(&e,"t") {
+   "qr"|"pair_code"=>self.emit(a,json!({"@type":"updateAuthorizationState","authorization_state":{"@type":"authorizationStateWaitOtherDeviceConfirmation","link":s(&e,"code"),"is_pairing_code":s(&e,"t")=="pair_code"}})),
+   "connected"=>{let mut v=self.vault.lock().unwrap();v.state.profiles.insert(a.into(),json!({"jid":s(&e,"me"),"name":s(&e,"name")}));v.dirty=true;drop(v);self.emit(a,json!({"@type":"updateAuthorizationState","authorization_state":{"@type":"authorizationStateReady"}}));self.emit(a,json!({"@type":"updateConnectionState","state":{"@type":"connectionStateReady"}}));},
+   "disconnected"|"replaced"=>self.emit(a,json!({"@type":"updateConnectionState","state":{"@type":"connectionStateConnecting"},"detail":if s(&e,"t")=="replaced"{"Another WhatsApp client took over this session"}else{s(&e,"error")}})),
+   "logged_out"=>self.emit(a,json!({"@type":"updateAuthorizationState","authorization_state":{"@type":"authorizationStateClosed"}})),
+   "fatal"|"pair_error"|"outdated"|"banned"=>self.emit(a,json!({"@type":"error","message":if s(&e,"error").is_empty(){s(&e,"t")}else{s(&e,"error")}})),
+   "chat"=>{
+    let j=self.canonical(a,s(&e,"jid"));if !s(&e,"pn").is_empty()&&!s(&e,"lid").is_empty(){self.merge_alias(a,s(&e,"lid"),s(&e,"pn"))}
+    let mut fields=e.clone();fields.as_object_mut().unwrap().remove("messages");
+    // App-state mute actions are authoritative, even when a delayed history snapshot follows.
+    {let v=self.vault.lock().unwrap();if v.state.chats.get(a).and_then(|m|m.get(&j)).is_some_and(|c|n(c,"_mute_stamp")>0){fields.as_object_mut().unwrap().remove("mute_end");}}
+    self.update_chat(a,&j,fields);
+    let messages=array(&e,"messages");for m in messages.iter().filter(|m|s(m,"kind")!="reaction"){self.apply_linked(a,json_with(m,"t",json!("msg")))}for m in messages.iter().filter(|m|s(m,"kind")=="reaction"){self.apply_linked(a,json_with(m,"t",json!("msg")))}
+   },
+   "msg"=>{
+    let j=self.canonical(a,s(&e,"chat"));if j.is_empty(){return}
+    let mut e=e.clone();e["chat"]=json!(j);let sender=self.canonical(a,s(&e,"sender"));e["sender"]=json!(sender);
+    let kind=s(&e,"kind").to_string();let mut v=self.vault.lock().unwrap();
+    v.state.chats.entry(a.into()).or_default().entry(j.clone()).or_insert(json!({"name":s(&e,"push_name")}));
+    if kind=="reaction"||kind=="edit"||kind=="revoke"{
+     let target=s(&e,"target").to_string();let ms=v.state.messages.entry(a.into()).or_default().entry(j.clone()).or_default();
+     if let Some(m)=ms.iter_mut().find(|m|s(m,"id")==target){
+      if kind=="reaction"{reaction(m,&e,&sender)}else if kind=="edit"{m["text"]=e["text"].clone();m["edit_date"]=json!(n(&e,"ts"));}else{m["kind"]=json!("revoke")}
+      let update=message(m);v.dirty=true;drop(v);self.emit(a,json!({"@type":"updateNewMessage","message":update}));
+     }else{v.state.pending.entry(a.into()).or_default().entry(format!("{j}\n{target}")).or_default().push(e);v.dirty=true;drop(v)}
+    }else if kind=="ephemeral"{drop(v);self.update_chat(a,&j,json!({"ephemeral":n(&e,"expiration")}));}
+    else{
+     let key=format!("{j}\n{}",s(&e,"id"));let pending=v.state.pending.entry(a.into()).or_default().remove(&key).unwrap_or_default();
+     let ms=v.state.messages.entry(a.into()).or_default().entry(j.clone()).or_default();
+     let existed=ms.iter().any(|m|s(m,"id")==s(&e,"id"));let rawid=s(&e,"id").to_string();let embedded=array(&e,"reactions");
+     merge_message(ms,e.clone());let m=ms.iter_mut().find(|m|s(m,"id")==rawid).unwrap();
+     for r in embedded.iter().chain(pending.iter()){let who=if b(r,"from_me"){"self"}else{s(r,"sender")};match s(r,"kind"){"edit"=>{m["text"]=r["text"].clone();m["edit_date"]=r["ts"].clone()},"revoke"=>m["kind"]=json!("revoke"),_=>reaction(m,r,who)}}
+     let update=message(m);if !existed&&!b(&e,"from_me")&&s(&e,"t")=="msg" {let c=v.state.chats.get_mut(a).unwrap().get_mut(&j).unwrap();c["unread"]=json!(n(c,"unread")+1)}
+     v.dirty=true;drop(v);self.emit(a,json!({"@type":"updateNewMessage","message":update}));
+    }self.publish_chat(a,&j);
+   },
+   "mute"=>{let j=self.canonical(a,s(&e,"jid"));let stamp=n(&e,"timestamp_ms");let old=self.vault.lock().unwrap().state.chats.get(a).and_then(|cs|cs.get(&j)).map(|c|n(c,"_mute_stamp")).unwrap_or(0);if stamp>=old{let end=if !b(&e,"muted"){0}else if n(&e,"until")==0{i32::MAX as i64}else{n(&e,"until")};self.update_chat(a,&j,json!({"mute_end":end,"_mute_stamp":stamp.max(1)}));}},
+   "pin"|"archive"|"chat_read"=>{let j=self.canonical(a,s(&e,"jid"));let fields=match s(&e,"t"){"pin"=>json!({"pinned":b(&e,"pinned")}),"archive"=>json!({"archived":b(&e,"archived")}),_=>json!({"unread":if b(&e,"read"){0}else{1},"marked_unread":!b(&e,"read")})};self.update_chat(a,&j,fields)},
+   "chat_deleted"|"chat_cleared"=>{let j=self.canonical(a,s(&e,"jid"));let mut v=self.vault.lock().unwrap();v.state.messages.entry(a.into()).or_default().remove(&j);if s(&e,"t")=="chat_deleted"{v.state.chats.entry(a.into()).or_default().remove(&j);}v.dirty=true;drop(v);self.emit(a,json!({"@type":"updateDeleteChat","chat_id":chat_id(&j)}));},
+   "lid_map"=>for m in array(&e,"maps"){self.merge_alias(a,s(&m,"lid"),s(&m,"pn"))},
+   "number_changed"=>self.merge_alias(a,s(&e,"old"),s(&e,"new")),
+   "pushnames"=>for m in array(&e,"names"){self.update_chat(a,&self.canonical(a,s(&m,"jid")),json!({"name":s(&m,"name")}))},
+   "contact"=>self.update_chat(a,&self.canonical(a,s(&e,"jid")),json!({"name":s(&e,"full_name")})),
+   "typing"=>self.emit(a,json!({"@type":"updateChatAction","chat_id":chat_id(&self.canonical(a,s(&e,"chat"))),"sender_id":{"@type":"messageSenderUser","user_id":id(s(&e,"sender"))},"action":{"@type":if s(&e,"state")=="composing"{"chatActionTyping"}else{"chatActionCancel"}}})),
+   "receipt"=>{let j=self.canonical(a,s(&e,"chat"));if b(&e,"from_me")||s(&e,"type")=="readself"{self.update_chat(a,&j,json!({"unread":0,"marked_unread":false}));}else{let ids=array(&e,"ids");let mut v=self.vault.lock().unwrap();if let Some(ms)=v.state.messages.get_mut(a).and_then(|m|m.get_mut(&j)){for m in ms.iter_mut().filter(|m|ids.iter().any(|i|i.as_str()==Some(s(m,"id")))){m["_receipt"]=e["type"].clone();}}v.dirty=true;drop(v);self.emit(a,json!({"@type":"updateChatReadOutbox","chat_id":chat_id(&j),"last_read_outbox_message_id":ids.last().and_then(Value::as_str).map(id).unwrap_or(0),"receipt":s(&e,"type")}));}},
+   "presence"=>self.emit(a,json!({"@type":"updateUserStatus","user_id":id(s(&e,"jid")),"status":{"@type":if s(&e,"status")=="available"{"userStatusOnline"}else{"userStatusOffline"},"was_online":n(&e,"last_seen")}})),
+   "self_name"=>{let mut v=self.vault.lock().unwrap();v.state.profiles.entry(a.into()).or_insert(json!({}))["name"]=e["name"].clone();v.dirty=true;},
+   "call"|"call_log"=>{let _=self.out.send(json!({"event":"linkedCall","account":a,"data":e}));},
+   _=>{}
+  }
+    }
+    async fn network(
+        &self,
+        a: &str,
+        c: &Arc<RpcChild>,
+        p: &str,
+        cmd: &str,
+        args: Value,
+    ) -> Result<Value> {
+        if p == "signal" {
+            signal::call(self, a, c, cmd, args).await
+        } else {
+            c.call(cmd, args).await
+        }
+    }
+    pub async fn linked_request(
+        &self,
+        a: &str,
+        c: &Arc<RpcChild>,
+        p: &str,
+        r: Value,
+    ) -> Result<Value> {
+        let ok = json!({"@type":"ok"});
+        let typ = s(&r, "@type");
+        let jid = if n(&r, "chat_id") != 0 {
+            self.jid(a, n(&r, "chat_id")).unwrap_or_default()
+        } else {
+            String::new()
+        };
+        let raw = || self.raw_message(a, &jid, n(&r, "message_id"));
+        match typ {
+            "requestQrCodeAuthentication" => Ok(ok),
+            "setAuthenticationPhoneNumber" => {
+                self.network(a, c, p, "pair_phone", json!({"phone":s(&r,"phone_number")}))
+                    .await
+            }
+            "logOut" => {
+                self.network(a, c, p, "logout", json!({})).await?;
+                Ok(ok)
+            }
+            "getMe" => {
+                let v = self.vault.lock().unwrap();
+                let profile = &v.state.profiles[a];
+                Ok(
+                    json!({"@type":"user","id":id(s(profile,"jid")),"first_name":s(profile,"name"),"phone_number":s(profile,"jid").split('@').next().unwrap_or("")}),
+                )
+            }
+            "loadChats" => {
+                self.replay(a);
+                Ok(ok)
+            }
+            "getChat" | "openChat" => Ok(self.chat_value(a, &jid)),
+            "closeChat" => Ok(ok),
+            "getChatHistory"
+            | "searchChatMessages"
+            | "searchMessages"
+            | "getChatScheduledMessages"
+            | "searchCallMessages" => {
+                let mut ms = if jid.is_empty() {
+                    self.vault
+                        .lock()
+                        .unwrap()
+                        .state
+                        .messages
+                        .get(a)
+                        .map(|m| m.values().flatten().cloned().collect::<Vec<_>>())
+                        .unwrap_or_default()
+                } else {
+                    self.messages(a, &jid)
+                };
+                let q = s(&r, "query").to_lowercase();
+                ms.retain(|m| {
+                    q.is_empty()
+                        || format!("{} {}", s(m, "text"), s(m, "caption"))
+                            .to_lowercase()
+                            .contains(&q)
+                });
+                if typ == "getChatScheduledMessages" {
+                    ms.clear()
+                }
+                if typ == "searchCallMessages" {
+                    ms.retain(|m| s(m, "kind") == "call")
+                }
+                let from = n(&r, "from_message_id");
+                if from > 0 {
+                    if let Some(pos) = ms.iter().position(|m| n(m, "_id") == from) {
+                        ms.truncate(pos)
+                    }
+                }
+                let count = ms.len();
+                ms.reverse();
+                ms.truncate(n(&r, "limit").clamp(1, 100) as usize);
+                if p == "whatsapp"
+                    && typ == "getChatHistory"
+                    && ms.len() < (n(&r, "limit") as usize)
+                {
+                    if let Some(old) = ms.last() {
+                        let rpc = c.clone();
+                        let args = json!({"chat":jid,"oldest_id":s(old,"id"),"from_me":b(old,"from_me"),"ts_ms":n(old,"ts")*1000,"count":50});
+                        tokio::spawn(async move {
+                            let _ = rpc.call("fetch_history", args).await;
+                        });
+                    }
+                }
+                Ok(
+                    json!({"@type":"messages","total_count":count,"messages":ms.iter().map(message).collect::<Vec<_>>()}),
+                )
+            }
+            "getMessage" | "getRepliedMessage" => {
+                let m = raw()?;
+                if typ == "getRepliedMessage" {
+                    let target = s(&m, "reply_to");
+                    let m = self
+                        .messages(a, &jid)
+                        .into_iter()
+                        .find(|m| s(m, "id") == target)
+                        .context("Reply not in local history")?;
+                    Ok(message(&m))
+                } else {
+                    Ok(message(&m))
+                }
+            }
+            "getMessageProperties" => {
+                let m = raw()?;
+                Ok(
+                    json!({"@type":"messageProperties","can_be_edited":b(&m,"from_me"),"can_be_deleted_only_for_self":true,"can_be_deleted_for_all_users":b(&m,"from_me"),"can_be_forwarded":true,"can_be_replied":true}),
+                )
+            }
+            "sendMessage" => {
+                if jid.is_empty() {
+                    bail!("Select a chat before sending")
+                }
+                let content = &r["input_message_content"];
+                let t = s(content, "@type");
+                let is_text = t == "inputMessageText";
+                let kind = match t {
+                    "inputMessagePhoto" => "image",
+                    "inputMessageVideo" | "inputMessageAnimation" => "video",
+                    "inputMessageVoiceNote" => "voice",
+                    "inputMessageAudio" => "audio",
+                    _ => "document",
+                };
+                let mut args = json!({"chat":jid});
+                let text = if is_text {
+                    s(&content["text"], "text")
+                } else {
+                    s(&content["caption"], "text")
+                };
+                args[if is_text { "text" } else { "caption" }] = json!(text);
+                let mut path = String::new();
+                if !is_text {
+                    for key in [
+                        "photo",
+                        "video",
+                        "animation",
+                        "voice_note",
+                        "audio",
+                        "document",
+                    ] {
+                        if !s(&content[key], "path").is_empty() {
+                            path = s(&content[key], "path").into();
+                            break;
+                        }
+                    }
+                    args["path"] = json!(path);
+                    args["kind"] = json!(kind);
+                    args["mime"] = json!(
+                        mime_guess::from_path(&path)
+                            .first_or_octet_stream()
+                            .essence_str()
+                    );
+                    args["file_name"] = json!(
+                        std::path::Path::new(&path)
+                            .file_name()
+                            .unwrap_or_default()
+                            .to_string_lossy()
+                    );
+                    for k in ["width", "height", "duration", "waveform"] {
+                        if !content[k].is_null() {
+                            args[if k == "duration" { "seconds" } else { k }] = content[k].clone()
+                        }
+                    }
+                }
+                if let Ok(reply) = self.raw_message(a, &jid, n(&r["reply_to"], "message_id")) {
+                    args["reply_id"] = reply["id"].clone();
+                    args["reply_sender"] = reply["sender"].clone();
+                    args["reply_text"] = reply["text"].clone();
+                }
+                let result = self
+                    .network(
+                        a,
+                        c,
+                        p,
+                        if is_text { "send_text" } else { "send_media" },
+                        args,
+                    )
+                    .await?;
+                let profile = self
+                    .vault
+                    .lock()
+                    .unwrap()
+                    .state
+                    .profiles
+                    .get(a)
+                    .cloned()
+                    .unwrap_or_default();
+                let mut m = json!({"t":"msg","chat":jid,"id":s(&result,"message_id"),"sender":s(&profile,"jid"),"from_me":true,"kind":if is_text{"text"}else{kind},"ts":now()/1000,"text":if is_text{text}else{""},"caption":if is_text{""}else{text},"_local":path,"blob":s(&result,"blob"),"file_name":std::path::Path::new(&path).file_name().unwrap_or_default().to_string_lossy(),"mime":mime_guess::from_path(&path).first_or_octet_stream().essence_str()});
+                m["size"] = json!(std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0));
+                self.apply_linked(a, m);
+                Ok(message(
+                    &self
+                        .messages(a, &jid)
+                        .into_iter()
+                        .find(|m| s(m, "id") == s(&result, "message_id"))
+                        .context("Sent message missing")?,
+                ))
+            }
+            "sendMessageAlbum" => {
+                let mut sent = vec![];
+                for content in array(&r, "input_message_contents") {
+                    let mut req = r.clone();
+                    req["@type"] = json!("sendMessage");
+                    req["input_message_content"] = content;
+                    sent.push(Box::pin(self.linked_request(a, c, p, req)).await?)
+                }
+                Ok(json!({"@type":"messages","messages":sent,"total_count":sent.len()}))
+            }
+            "editMessageText" | "editMessageCaption" => {
+                let m = raw()?;
+                let text = if typ == "editMessageText" {
+                    s(&r["input_message_content"]["text"], "text")
+                } else {
+                    s(&r["caption"], "text")
+                };
+                self.network(
+                    a,
+                    c,
+                    p,
+                    "edit",
+                    json!({"chat":jid,"target":s(&m,"id"),"text":text}),
+                )
+                .await?;
+                self.apply_linked(a,json!({"t":"msg","kind":"edit","chat":jid,"target":s(&m,"id"),"text":text,"ts":now()/1000}));
+                Ok(ok)
+            }
+            "addMessageReaction" | "removeMessageReaction" => {
+                let m = raw()?;
+                let emoji = if typ == "removeMessageReaction" {
+                    ""
+                } else {
+                    s(&r["reaction_type"], "emoji")
+                };
+                self.network(a,c,p,"react",json!({"chat":jid,"target":s(&m,"id"),"from_me":b(&m,"from_me"),"sender":s(&m,"sender"),"emoji":emoji})).await?;
+                self.apply_linked(a,json!({"t":"msg","kind":"reaction","chat":jid,"target":s(&m,"id"),"from_me":true,"emoji":emoji,"timestamp_ms":now()}));
+                Ok(ok)
+            }
+            "deleteMessages" => {
+                for mid in array(&r, "message_ids") {
+                    let m = self.raw_message(a, &jid, mid.as_i64().unwrap_or(0))?;
+                    self.network(a,c,p,if b(&r,"revoke"){"revoke"}else{"delete_for_me"},json!({"chat":jid,"target":s(&m,"id"),"sender":s(&m,"sender"),"from_me":b(&m,"from_me"),"ts":n(&m,"ts")})).await?;
+                    let mut v = self.vault.lock().unwrap();
+                    if let Some(ms) = v.state.messages.get_mut(a).and_then(|m| m.get_mut(&jid)) {
+                        ms.retain(|x| n(x, "_id") != mid.as_i64().unwrap_or(0));
+                    }
+                    v.dirty = true;
+                }
+                self.emit(a,json!({"@type":"updateDeleteMessages","chat_id":n(&r,"chat_id"),"message_ids":r["message_ids"]}));
+                self.publish_chat(a, &jid);
+                Ok(ok)
+            }
+            "viewMessages" => {
+                let ms = self.messages(a, &jid);
+                for sender in ms
+                    .iter()
+                    .map(|m| s(m, "sender"))
+                    .collect::<std::collections::BTreeSet<_>>()
+                {
+                    let ids = ms
+                        .iter()
+                        .filter(|m| {
+                            !b(m, "from_me")
+                                && s(m, "sender") == sender
+                                && array(&r, "message_ids").contains(&m["_id"])
+                        })
+                        .map(|m| m["id"].clone())
+                        .collect::<Vec<_>>();
+                    if !ids.is_empty() {
+                        self.network(
+                            a,
+                            c,
+                            p,
+                            "mark_read",
+                            json!({"chat":jid,"sender":sender,"ids":ids}),
+                        )
+                        .await?;
+                    }
+                }
+                self.network(a, c, p, "mark_chat_read", json!({"jid":jid,"read":true}))
+                    .await?;
+                self.update_chat(a, &jid, json!({"unread":0,"marked_unread":false}));
+                Ok(ok)
+            }
+            "toggleChatIsPinned"
+            | "addChatToList"
+            | "setChatNotificationSettings"
+            | "toggleChatIsMarkedAsUnread" => {
+                let (cmd, fields) = match typ {
+                    "toggleChatIsPinned" => (
+                        if b(&r, "is_pinned") { "pin" } else { "unpin" },
+                        json!({"pinned":b(&r,"is_pinned")}),
+                    ),
+                    "addChatToList" => {
+                        let ar = s(&r["chat_list"], "@type") == "chatListArchive";
+                        (
+                            if ar { "archive" } else { "unarchive" },
+                            json!({"archived":ar}),
+                        )
+                    }
+                    "setChatNotificationSettings" => {
+                        let seconds = n(&r["notification_settings"], "mute_for");
+                        (
+                            if seconds > 0 { "mute" } else { "unmute" },
+                            json!({"mute_end":if seconds>=i32::MAX as i64{i32::MAX as i64}else if seconds==0{0}else{now()/1000+seconds},"_mute_stamp":now()}),
+                        )
+                    }
+                    _ => (
+                        "mark_chat_read",
+                        json!({"marked_unread":b(&r,"is_marked_as_unread"),"unread":if b(&r,"is_marked_as_unread"){1}else{0}}),
+                    ),
+                };
+                let mut args = json!({"jid":jid,"read":!b(&r,"is_marked_as_unread"),"seconds":n(&r["notification_settings"],"mute_for")});
+                if let Some(m) = self.messages(a, &jid).last() {
+                    args["last_id"] = m["id"].clone();
+                    args["last_ts"] = m["ts"].clone();
+                    args["last_sender"] = m["sender"].clone();
+                    args["last_from_me"] = m["from_me"].clone();
+                }
+                self.network(a, c, p, cmd, args).await?;
+                self.update_chat(a, &jid, fields);
+                Ok(ok)
+            }
+            "sendChatAction" => {
+                self.network(
+                    a,
+                    c,
+                    p,
+                    "typing",
+                    json!({"chat":jid,"on":s(&r["action"],"@type")!="chatActionCancel"}),
+                )
+                .await?;
+                Ok(ok)
+            }
+            "setChatDraftMessage" => {
+                self.update_chat(a, &jid, json!({"draft":r["draft_message"]}));
+                Ok(ok)
+            }
+            "getFile" | "downloadFile" => {
+                let fid = n(&r, "file_id");
+                let found = {
+                    let v = self.vault.lock().unwrap();
+                    v.state
+                        .messages
+                        .get(a)
+                        .and_then(|m| {
+                            m.values()
+                                .flatten()
+                                .find(|m| id(s(m, "id")) & 0x7fff_ffff == fid)
+                        })
+                        .cloned()
+                }
+                .context("File not found")?;
+                let mut m = found;
+                if typ == "downloadFile" && s(&m, "_local").is_empty() {
+                    let folder = self.root.join("accounts").join(a).join("media");
+                    std::fs::create_dir_all(&folder)?;
+                    let ext = mime_guess::get_mime_extensions_str(s(&m, "mime"))
+                        .and_then(|e| e.first())
+                        .unwrap_or(&"bin");
+                    let path = folder.join(format!("{fid}.{ext}"));
+                    let result=self.network(a,c,p,"download",json!({"blob":s(&m,"blob"),"path":path,"chat":s(&m,"chat"),"msg_id":s(&m,"id"),"sender":s(&m,"sender"),"from_me":b(&m,"from_me")})).await?;
+                    m["_local"] = json!(path);
+                    if !s(&result, "blob").is_empty() {
+                        m["blob"] = result["blob"].clone()
+                    }
+                    let mut v = self.vault.lock().unwrap();
+                    let ms = v
+                        .state
+                        .messages
+                        .get_mut(a)
+                        .and_then(|cs| cs.get_mut(s(&m, "chat")))
+                        .context("Chat no longer exists")?;
+                    merge_message(ms, m.clone());
+                    if let Some(stored) = ms.iter_mut().find(|x| s(x, "id") == s(&m, "id")) {
+                        stored["_local"] = m["_local"].clone();
+                    }
+                    v.dirty = true;
+                    drop(v);
+                    self.emit(a, json!({"@type":"updateFile","file":file(&m)}));
+                }
+                Ok(file(&m))
+            }
+            "searchChats" | "searchContacts" | "getContacts" | "searchPublicChats" => {
+                let q = s(&r, "query").to_lowercase();
+                let v = self.vault.lock().unwrap();
+                let ids = v
+                    .state
+                    .chats
+                    .get(a)
+                    .map(|cs| {
+                        cs.iter()
+                            .filter(|(_, c)| s(c, "name").to_lowercase().contains(&q))
+                            .map(|(j, _)| chat_id(j))
+                            .collect::<Vec<_>>()
+                    })
+                    .unwrap_or_default();
+                Ok(json!({"@type":"chats","total_count":ids.len(),"chat_ids":ids}))
+            }
+            "createPrivateChat" => {
+                let id = n(&r, "user_id");
+                let j = self.jid(a, id)?;
+                Ok(self.chat_value(a, &j))
+            }
+            "searchUserByPhoneNumber" => {
+                let j = format!(
+                    "{}@s.whatsapp.net",
+                    s(&r, "phone_number")
+                        .chars()
+                        .filter(|c| c.is_ascii_digit())
+                        .collect::<String>()
+                );
+                self.update_chat(a, &j, json!({}));
+                Ok(
+                    json!({"@type":"user","id":chat_id(&j),"phone_number":s(&r,"phone_number"),"first_name":s(&r,"phone_number")}),
+                )
+            }
+            "getUser" | "getUserFullInfo" => {
+                let j = self.jid(a, n(&r, "user_id"))?;
+                let cv = self.chat_value(a, &j);
+                Ok(
+                    json!({"@type":if typ=="getUser"{"user"}else{"userFullInfo"},"id":n(&r,"user_id"),"first_name":s(&cv,"title"),"phone_number":j.split('@').next().unwrap_or(""),"bio":{"text":""}}),
+                )
+            }
+            "setName" => {
+                self.network(
+                    a,
+                    c,
+                    p,
+                    "set_name",
+                    json!({"name":format!("{} {}",s(&r,"first_name"),s(&r,"last_name")).trim()}),
+                )
+                .await
+            }
+            "setBio" => {
+                self.network(a, c, p, "set_about", json!({"text":s(&r,"bio")}))
+                    .await
+            }
+            "setProfilePhoto" => {
+                self.network(
+                    a,
+                    c,
+                    p,
+                    "set_photo",
+                    json!({"path":s(&r["photo"]["photo"],"path")}),
+                )
+                .await
+            }
+            "deleteChatHistory" => {
+                self.network(
+                    a,
+                    c,
+                    p,
+                    if b(&r, "remove_from_chat_list") {
+                        "delete_chat"
+                    } else {
+                        "clear_chat"
+                    },
+                    json!({"jid":jid}),
+                )
+                .await?;
+                self.apply_linked(a,json!({"t":if b(&r,"remove_from_chat_list"){"chat_deleted"}else{"chat_cleared"},"jid":jid}));
+                Ok(ok)
+            }
+            "leaveChat" => {
+                self.network(a, c, p, "leave_group", json!({"jid":jid}))
+                    .await
+            }
+            "setChatTitle" => {
+                self.network(
+                    a,
+                    c,
+                    p,
+                    "set_subject",
+                    json!({"jid":jid,"subject":s(&r,"title")}),
+                )
+                .await?;
+                self.update_chat(a, &jid, json!({"name":s(&r,"title")}));
+                Ok(ok)
+            }
+            "getBasicGroupFullInfo" => {
+                let j = self.jid(a, n(&r, "basic_group_id"))?;
+                self.network(a, c, p, "group_info", json!({"jid":j})).await
+            }
+            "createNewBasicGroupChat" => {
+                let mut members = vec![];
+                for u in array(&r, "user_ids") {
+                    members.push(self.jid(a, u.as_i64().unwrap_or(0))?)
+                }
+                let result = self
+                    .network(
+                        a,
+                        c,
+                        p,
+                        "create_group",
+                        json!({"subject":s(&r,"title"),"participants":members}),
+                    )
+                    .await?;
+                let j = s(&result, "jid");
+                self.update_chat(a, j, json!({"name":s(&r,"title")}));
+                Ok(self.chat_value(a, j))
+            }
+            "setMessageSenderBlockList" => {
+                let j = self.jid(a, n(&r["sender_id"], "user_id"))?;
+                self.network(
+                    a,
+                    c,
+                    p,
+                    if r["block_list"].is_null() {
+                        "unblock"
+                    } else {
+                        "block"
+                    },
+                    json!({"jid":j}),
+                )
+                .await
+            }
+            "getBlockedMessageSenders" => self.network(a, c, p, "blocklist", json!({})).await,
+            "forwardMessages" => {
+                let source = self.jid(a, n(&r, "from_chat_id"))?;
+                let mut results = vec![];
+                for mid in array(&r, "message_ids") {
+                    let mut m = self.raw_message(a, &source, mid.as_i64().unwrap_or(0))?;
+                    let response = self
+                        .network(
+                            a,
+                            c,
+                            p,
+                            "forward",
+                            json!({"chat":jid,"blob":s(&m,"blob"),"text":s(&m,"text")}),
+                        )
+                        .await?;
+                    m["id"] = response["message_id"].clone();
+                    m["chat"] = json!(jid);
+                    m["from_me"] = json!(true);
+                    m["ts"] = json!(now() / 1000);
+                    self.apply_linked(a, json_with(&m, "t", json!("msg")));
+                    results.push(message(&m))
+                }
+                Ok(json!({"@type":"messages","messages":results}))
+            }
+            "setPollAnswer" => {
+                let m = raw()?;
+                let options = array(&m, "options");
+                let selected = array(&r, "option_ids")
+                    .iter()
+                    .filter_map(|v| options.get(v.as_u64()? as usize).cloned())
+                    .collect::<Vec<_>>();
+                self.network(a,c,p,"poll_vote",json!({"chat":jid,"target":s(&m,"id"),"creator":s(&m,"sender"),"secret":s(&m,"secret"),"options":selected})).await
+            }
+            "getMessageAvailableReactions" => Ok(
+                json!({"@type":"availableReactions","top_reactions":(["👍","❤️","😂","😮","😢","🙏"]).iter().map(|e|json!({"type":{"@type":"reactionTypeEmoji","emoji":e}})).collect::<Vec<_>>()}),
+            ),
+            "getChatPinnedMessage" => bail!("This network does not expose pinned messages"),
+            "setOption" | "setNetworkType" => {
+                if s(&r, "name") == "online" {
+                    self.network(
+                        a,
+                        c,
+                        p,
+                        "presence",
+                        json!({"available":b(&r["value"],"value")}),
+                    )
+                    .await?;
+                }
+                Ok(ok)
+            }
+            "getInstalledStickerSets" | "getRecentStickers" | "getSavedAnimations" => {
+                Ok(json!({"@type":"stickers","stickers":[]}))
+            }
+            _ => bail!("{typ} is not available on {p}"),
+        }
+    }
+}
+fn json_with(v: &Value, key: &str, value: Value) -> Value {
+    let mut v = v.clone();
+    v[key] = value;
+    v
+}

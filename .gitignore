@@ -20,6 +20,9 @@ desktop.ini
 
 # Rust build output for the WhatsApp bridge and the PDF preview helper
 native/wa-bridge/target/
+native/desktop-engine/target/
+macos/.build/
+macos/.swiftpm/
 native/pdf-preview/target/
 
 # ffmpeg source download and build output (native/ffmpeg/build-ffmpeg.sh)
