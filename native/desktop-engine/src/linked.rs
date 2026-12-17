@@ -1115,6 +1115,46 @@ fn json_with(v: &Value, key: &str, value: Value) -> Value {
 mod tests {
     use super::*;
     #[tokio::test]
+    async fn syncing_one_account_does_not_block_another_account() {
+        let e = Engine::fixture();
+        for a in ["a", "b"] {
+            e.apply_linked(
+                a,
+                json!({"t":"connected","me":format!("{a}@s.whatsapp.net"),"name":a}),
+            );
+        }
+        let script = "import sys,json,time\nfor line in sys.stdin:\n c=json.loads(line); print(json.dumps({'t':'started'}),flush=True); time.sleep(0.3); print(json.dumps({'t':'resp','id':c['id'],'ok':True,'data':{}}),flush=True)";
+        let mut cmd =
+            tokio::process::Command::new(if cfg!(windows) { "python" } else { "python3" });
+        cmd.args(["-u", "-c", script]);
+        let (child, mut events) = RpcChild::start(cmd, false).await.unwrap();
+        for a in ["a", "b"] {
+            e.sessions.lock().await.insert(
+                a.into(),
+                crate::Session::Linked(child.clone(), "whatsapp".into()),
+            );
+        }
+        let engine = e.clone();
+        let sync = tokio::spawn(async move {
+            engine
+                .request(json!({"id":1,"method":"sync","account":"a","args":{}}))
+                .await
+        });
+        assert_eq!(events.recv().await.unwrap()["t"], "started");
+        let result = tokio::time::timeout(
+            std::time::Duration::from_millis(150),
+            e.request(json!({"id":2,"method":"td","account":"b","args":{"@type":"getMe"}})),
+        )
+        .await
+        .expect("Other accounts must stay responsive during a settings replay")
+        .unwrap()
+        .unwrap();
+        assert_eq!(result["first_name"], "b");
+        sync.await.unwrap().unwrap();
+        child.stop().await;
+        std::fs::remove_dir_all(&e.root).unwrap();
+    }
+    #[tokio::test]
     async fn sent_photo_echo_and_reaction_reconcile_through_stdio() {
         let e = Engine::fixture();
         let j = "peer@s.whatsapp.net";

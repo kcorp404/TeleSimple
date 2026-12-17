@@ -1,5 +1,7 @@
 import AppKit
+
 import SwiftUI
+
 import UniformTypeIdentifiers
 
 struct ConversationView: View {
@@ -526,6 +528,13 @@ struct MessageRow: View {
             }.font(.caption)
           }.buttonStyle(.plain).foregroundStyle(store.accent)
         }
+        if !message.outgoing && message.value["sender_id"] != .null,
+          let chat = store.chats["\(message.account):\(message.chat)"],
+          ["chatTypeBasicGroup", "chatTypeSupergroup"].contains(chat.value["type"].type),
+          !chat.value["type"]["is_channel"].flag
+        {
+          Text(senderName).font(.caption.bold()).foregroundStyle(store.accent)
+        }
         MessageContent(message: message)
         if !translation.isEmpty {
           Divider()
@@ -598,6 +607,22 @@ struct MessageRow: View {
     return Color(
       red: base * (1 - amount) + c.0 * amount, green: base * (1 - amount) + c.1 * amount,
       blue: base * (1 - amount) + c.2 * amount)
+  }
+  var senderName: String {
+    let sender = message.value["sender_id"]
+    if sender.type == "messageSenderChat" {
+      return store.chats["\(message.account):\(sender["chat_id"].integer)"]?.title ?? "Channel"
+    }
+    if let user = store.users["\(message.account):\(sender["user_id"].integer)"] {
+      let name = "\(user["first_name"].text) \(user["last_name"].text)".trimmingCharacters(
+        in: .whitespaces)
+      if !name.isEmpty { return name }
+    }
+    if let contact = store.chats["\(message.account):\(sender["user_id"].integer)"] {
+      return contact.title
+    }
+    return message.value["_raw"]["push_name"].text.isEmpty
+      ? "Member" : message.value["_raw"]["push_name"].text
   }
   var quickReactions: [String] {
     let saved = store.settings["reactions-" + store.account(message.account)["platform"].text].items

@@ -197,7 +197,8 @@ impl Engine {
     }
     async fn stop(&self, account: &str) {
         let _gate = self.gate(format!("account:{account}")).await;
-        if let Some(session) = self.sessions.lock().await.remove(account) {
+        let session = self.sessions.lock().await.remove(account);
+        if let Some(session) = session {
             match session {
                 Session::Telegram(c) => {
                     if let Some(td) = self.td.get() {
@@ -346,9 +347,8 @@ impl Engine {
                 }
             }
             "sync" => {
-                if let Some(Session::Linked(child, p)) =
-                    self.sessions.lock().await.get(account).cloned()
-                {
+                let session = self.sessions.lock().await.get(account).cloned();
+                if let Some(Session::Linked(child, p)) = session {
                     if p == "whatsapp" {
                         child
                             .call("sync_chat_state", json!({"snapshot":true}))
