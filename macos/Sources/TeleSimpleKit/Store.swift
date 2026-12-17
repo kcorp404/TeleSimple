@@ -11,7 +11,7 @@ import UserNotifications
   @Published var chats: [String: Chat] = [:]
   @Published var messages: [String: [Message]] = [:]
   @Published var users: [String: J] = [:]
-  @Published var files: [Int64: J] = [:]
+  @Published var files: [String: J] = [:]
   @Published var auth: [String: J] = [:]
   @Published var connection: [String: String] = [:]
   @Published var folders: [J] = []
@@ -234,7 +234,7 @@ import UserNotifications
     case "updateDeleteMessages":
       let ids = Set(u["message_ids"].items.map(\.integer))
       messages[key]?.removeAll { ids.contains($0.id) }
-    case "updateFile": files[u["file"]["id"].integer] = u["file"]
+    case "updateFile": files["\(a):\(u["file"]["id"].integer)"] = u["file"]
     case "updateUser": users["\(a):\(u["user"]["id"].integer)"] = u["user"]
     case "updateUserStatus":
       var user = users["\(a):\(u["user_id"].integer)"] ?? .object([:])
@@ -365,7 +365,7 @@ import UserNotifications
     voice: Bool = false
   ) async throws {
     var ft = formatted(text)
-    if account(chat.account)["platform"].text == "telegram" {
+    do {
       ft = try await engine.call(
         "td.execute",
         args: td(
@@ -444,14 +444,14 @@ import UserNotifications
     draft("", chat: chat)
   }
   func download(_ m: Message) async throws -> URL {
-    let file = files[m.file["id"].integer] ?? m.file
+    let file = files["\(m.account):\(m.file["id"].integer)"] ?? m.file
     if file["local"]["is_downloading_completed"].flag {
       return URL(fileURLWithPath: file["local"]["path"].text)
     }
     let result = try await request(
       "downloadFile", ["file_id": file["id"], "priority": 32, "synchronous": true],
       account: m.account)
-    files[result["id"].integer] = result
+    files["\(m.account):\(result["id"].integer)"] = result
     downloaded.append(result)
     guard !result["local"]["path"].text.isEmpty else {
       throw AppFailure.message("Download is pending. Try again when it completes.")
@@ -478,7 +478,7 @@ import UserNotifications
   func lock() {
     guard !settings["passcodeHash"].text.isEmpty else { return }
     locked = true
-    NSApp.dockTile.badgeLabel = nil
+    NSApp?.dockTile.badgeLabel = nil
   }
   func unlock(_ passcode: String) -> Bool {
     guard
@@ -490,7 +490,7 @@ import UserNotifications
   }
   func refreshBadge() {
     let count = chats.values.filter { !$0.muted }.reduce(0) { $0 + $1.unread }
-    NSApp.dockTile.badgeLabel = locked || count == 0 ? nil : String(count)
+    NSApp?.dockTile.badgeLabel = locked || count == 0 ? nil : String(count)
   }
   func handleNotifications(_ a: String, _ u: J) {
     for item in u["added_notifications"].items {

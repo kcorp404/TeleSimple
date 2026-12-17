@@ -257,15 +257,33 @@ impl Engine {
                     "ffmpeg"
                 });
                 let voice = b(args, "voice");
+                let video = b(args, "video");
                 let output = self.root.join("temp").join(format!(
                     "media-{}.{}",
                     now(),
-                    if voice { "ogg" } else { "wav" }
+                    if voice {
+                        "ogg"
+                    } else if video {
+                        "mp4"
+                    } else {
+                        "wav"
+                    }
                 ));
                 std::fs::create_dir_all(output.parent().unwrap())?;
                 let mut c = tokio::process::Command::new(ffmpeg);
                 c.args(["-nostdin", "-y", "-v", "error", "-i"]).arg(&input);
-                if voice {
+                if video {
+                    c.args([
+                        "-c:v",
+                        "h264_videotoolbox",
+                        "-c:a",
+                        "aac",
+                        "-pix_fmt",
+                        "yuv420p",
+                        "-movflags",
+                        "+faststart",
+                    ]);
+                } else if voice {
                     c.args(["-ac", "1", "-ar", "48000", "-c:a", "libopus", "-b:a", "32k"]);
                 } else {
                     c.args(["-ac", "2", "-ar", "48000", "-c:a", "pcm_s16le"]);

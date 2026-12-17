@@ -235,8 +235,8 @@ pub async fn call(e: &Engine, a: &str, c: &Arc<RpcChild>, cmd: &str, args: Value
             if cmd == "edit" {
                 params["editTimestamp"] = json!(ts(s(&args, "target")))
             }
-            if !s(&args, "reply_id").is_empty() {
-                params["quoteTimestamp"] = json!(ts(s(&args, "reply_id")));
+            if !s(&args, "reply_to").is_empty() {
+                params["quoteTimestamp"] = json!(ts(s(&args, "reply_to")));
                 params["quoteAuthor"] = json!(address(s(&args, "reply_sender")));
                 params["quoteMessage"] = args["reply_text"].clone();
             }
@@ -339,6 +339,28 @@ pub async fn call(e: &Engine, a: &str, c: &Arc<RpcChild>, cmd: &str, args: Value
         | "reconnect" | "logout" => return Ok(json!({})),
         _ => bail!("{cmd} is not supported by Signal linked devices"),
     };
+    if method == "send" {
+        let ft = crate::model::markup(s(&params, "message"));
+        params["message"] = ft["text"].clone();
+        let styles = ft["entities"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|e| {
+                let style = match s(&e["type"], "@type") {
+                    "textEntityTypeBold" => "BOLD",
+                    "textEntityTypeItalic" => "ITALIC",
+                    "textEntityTypeStrikethrough" => "STRIKETHROUGH",
+                    "textEntityTypeCode" | "textEntityTypePre" => "MONOSPACE",
+                    _ => return None,
+                };
+                Some(json!({"start":n(e,"offset"),"length":n(e,"length"),"style":style}))
+            })
+            .collect::<Vec<_>>();
+        if !styles.is_empty() {
+            params["textStyles"] = json!(styles)
+        }
+    }
     params["account"] = json!(account);
     let result = c.call(method, params).await?;
     if ["send_text", "send_media", "edit", "forward"].contains(&cmd) {

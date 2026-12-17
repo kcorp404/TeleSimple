@@ -18,20 +18,95 @@ pub fn chat_id(jid: &str) -> i64 {
 pub fn formatted(text: &str) -> Value {
     json!({"@type":"formattedText","text":text,"entities":[]})
 }
+/// WhatsApp's markup and Signal's rendered styles use UTF-16 offsets like TDLib.
+pub fn markup(input: &str) -> Value {
+    let mut text = String::new();
+    let mut entities = vec![];
+    let mut rest = input;
+    while !rest.is_empty() {
+        let marker = if rest.starts_with("```") {
+            Some(("```", "Pre"))
+        } else if rest.starts_with('*') {
+            Some(("*", "Bold"))
+        } else if rest.starts_with('_') {
+            Some(("_", "Italic"))
+        } else if rest.starts_with('~') {
+            Some(("~", "Strikethrough"))
+        } else {
+            None
+        };
+        if let Some((mark, kind)) = marker {
+            let body = &rest[mark.len()..];
+            if let Some(end) = body.find(mark).filter(|e| *e > 0) {
+                let offset = text.encode_utf16().count();
+                let inner = &body[..end];
+                text.push_str(inner);
+                entities.push(json!({"@type":"textEntity","offset":offset,"length":inner.encode_utf16().count(),"type":{"@type":format!("textEntityType{kind}")}}));
+                rest = &body[end + mark.len()..];
+                continue;
+            }
+        }
+        let ch = rest.chars().next().unwrap();
+        text.push(ch);
+        rest = &rest[ch.len_utf8()..];
+    }
+    json!({"@type":"formattedText","text":text,"entities":entities})
+}
+pub fn to_markup(ft: &Value) -> String {
+    let text = s(ft, "text");
+    let mut changes = Vec::<(usize, bool, String)>::new();
+    for entity in ft["entities"].as_array().into_iter().flatten() {
+        let marker = match s(&entity["type"], "@type") {
+            "textEntityTypeBold" => "*",
+            "textEntityTypeItalic" => "_",
+            "textEntityTypeStrikethrough" => "~",
+            "textEntityTypeCode" | "textEntityTypePre" | "textEntityTypePreCode" => "```",
+            _ => continue,
+        };
+        let start = n(entity, "offset") as usize;
+        let end = start + n(entity, "length") as usize;
+        let utf16 = text.encode_utf16().collect::<Vec<_>>();
+        if end > utf16.len() {
+            continue;
+        }
+        let a = String::from_utf16(&utf16[..start]);
+        let z = String::from_utf16(&utf16[..end]);
+        if let (Ok(a), Ok(z)) = (a, z) {
+            changes.push((a.len(), false, marker.into()));
+            changes.push((z.len(), true, marker.into()));
+        }
+    }
+    changes.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
+    let mut out = text.to_string();
+    for (offset, _, mark) in changes {
+        out.insert_str(offset, &mark)
+    }
+    out
+}
+pub fn file_id(m: &Value) -> i64 {
+    id(&format!("{}\n{}", s(m, "chat"), s(m, "id"))) & 0x7fff_ffff
+}
 pub fn file(m: &Value) -> Value {
     let path = s(m, "_local");
-    json!({"@type":"file","id":id(s(m,"id"))&0x7fff_ffff,"size":n(m,"size"),"expected_size":n(m,"size"),"local":{"path":path,"can_be_downloaded":true,"is_downloading_completed":!path.is_empty(),"is_downloading_active":false,"downloaded_size":if path.is_empty(){0}else{n(m,"size")}},"remote":{"id":s(m,"blob"),"is_uploading_completed":true}})
+    json!({"@type":"file","id":file_id(m),"size":n(m,"size"),"expected_size":n(m,"size"),"local":{"path":path,"can_be_downloaded":true,"is_downloading_completed":!path.is_empty(),"is_downloading_active":false,"downloaded_size":if path.is_empty(){0}else{n(m,"size")}},"remote":{"id":s(m,"blob"),"is_uploading_completed":true}})
 }
 pub fn message(m: &Value) -> Value {
-    let caption = formatted(s(m, "caption"));
+    let caption = markup(s(m, "caption"));
     let f = file(m);
-    let text = formatted(s(m, "text"));
+    let text = if m["_formatted"].is_object() {
+        m["_formatted"].clone()
+    } else {
+        markup(s(m, "text"))
+    };
     let content = match s(m, "kind") {
         "text" | "edit" => {
-            json!({"@type":"messageText","text":text,"link_preview":m["link_preview"]})
+            json!({"@type":"messageText","text":text,"link_preview":if s(m,"link").is_empty(){m["link_preview"].clone()}else{json!({"url":s(m,"link"),"title":s(m,"link_title"),"description":formatted(s(m,"link_desc"))})}})
         }
         "image" => {
             json!({"@type":"messagePhoto","caption":caption,"photo":{"sizes":[{"type":"x","width":n(m,"width"),"height":n(m,"height"),"photo":f}]}})
+        }
+        "video_note" => {
+            json!({"@type":"messageVideoNote","video_note":{"duration":n(m,"seconds"),"length":n(m,"width"),"video":f}})
         }
         "video" | "gif" => {
             let animation = s(m, "kind") == "gif" || b(m, "gif");
@@ -51,14 +126,14 @@ pub fn message(m: &Value) -> Value {
             json!({"@type":"messageLocation","location":{"latitude":m["lat"],"longitude":m["lon"]},"live_period":n(m,"live_period")})
         }
         "poll" => {
-            let options=m["options"].as_array().cloned().unwrap_or_default().iter().map(|v|json!({"text":formatted(v.as_str().unwrap_or("")),"voter_count":0,"is_chosen":false})).collect::<Vec<_>>();
-            json!({"@type":"messagePoll","poll":{"id":id(s(m,"id")),"question":formatted(s(m,"text")),"options":options,"total_voter_count":0,"type":{"@type":"pollTypeRegular","allow_multiple_answers":n(m,"selectable")>1}}})
+            let options=m["poll_options"].as_array().cloned().unwrap_or_default().iter().map(|v|json!({"text":formatted(v.as_str().unwrap_or("")),"voter_count":0,"is_chosen":false})).collect::<Vec<_>>();
+            json!({"@type":"messagePoll","poll":{"id":id(s(m,"id")),"question":formatted(s(m,"text")),"options":options,"total_voter_count":0,"type":{"@type":"pollTypeRegular","allow_multiple_answers":b(m,"poll_multi")}}})
         }
         "call" => {
             json!({"@type":"messageCall","is_video":b(m,"video"),"duration":n(m,"duration"),"discard_reason":{"@type":if s(m,"result")=="missed"{"callDiscardReasonMissed"}else{"callDiscardReasonDisconnected"}}})
         }
         "contact" => {
-            json!({"@type":"messageContact","contact":{"first_name":s(m,"name"),"phone_number":s(m,"phone"),"vcard":s(m,"vcard")}})
+            json!({"@type":"messageContact","contact":{"first_name":s(m,"text"),"phone_number":s(m,"phone"),"vcard":s(m,"vcard")}})
         }
         "document" => {
             json!({"@type":"messageDocument","caption":caption,"document":{"file_name":s(m,"file_name"),"mime_type":s(m,"mime"),"document":f}})
@@ -80,7 +155,7 @@ pub fn message(m: &Value) -> Value {
             entry.1 |= b(value, "from_me");
         }
     }
-    json!({"@type":"message","id":m["_id"].as_i64().unwrap_or_else(||id(s(m,"id"))),"chat_id":chat_id(s(m,"chat")),"sender_id":{"@type":"messageSenderUser","user_id":id(s(m,"sender"))},"is_outgoing":b(m,"from_me"),"date":n(m,"ts"),"edit_date":n(m,"edit_date"),"content":content,"_raw":m,"reply_to":if s(m,"reply_id").is_empty(){Value::Null}else{json!({"@type":"messageReplyToMessage","chat_id":chat_id(s(m,"chat")),"message_id":id(s(m,"reply_id"))})},"interaction_info":{"reactions":{"reactions":reactions.iter().map(|(emoji,(count,chosen))|json!({"type":{"@type":"reactionTypeEmoji","emoji":emoji},"total_count":count,"is_chosen":chosen})).collect::<Vec<_>>()}}})
+    json!({"@type":"message","id":m["_id"].as_i64().unwrap_or_else(||id(s(m,"id"))),"chat_id":chat_id(s(m,"chat")),"sender_id":{"@type":"messageSenderUser","user_id":id(s(m,"sender"))},"is_outgoing":b(m,"from_me"),"date":n(m,"ts"),"edit_date":n(m,"edit_date"),"content":content,"_raw":m,"reply_to":if s(m,"reply_to").is_empty(){Value::Null}else{json!({"@type":"messageReplyToMessage","chat_id":chat_id(s(m,"chat")),"message_id":id(s(m,"reply_to"))})},"interaction_info":{"reactions":{"reactions":reactions.iter().map(|(emoji,(count,chosen))|json!({"type":{"@type":"reactionTypeEmoji","emoji":emoji},"total_count":count,"is_chosen":chosen})).collect::<Vec<_>>()}}})
 }
 pub fn chat(jid: &str, c: &Value, messages: &[Value]) -> Value {
     let last = messages
@@ -106,11 +181,15 @@ pub fn merge_message(list: &mut Vec<Value>, mut incoming: Value) {
         return;
     }
     if let Some(old) = list.iter_mut().find(|m| s(m, "id") == s(&incoming, "id")) {
+        let incoming_reactions = incoming["_reactions"].clone();
         // A sent echo can be less complete than the local upload. Retain its identity and media.
         for key in ["_id", "_local", "_reactions", "_pending_reactions"] {
             if !old[key].is_null() {
                 incoming[key] = old[key].clone()
             }
+        }
+        for (sender, value) in incoming_reactions.as_object().into_iter().flatten() {
+            reaction(&mut incoming, value, sender)
         }
         for key in ["caption", "blob", "mime", "file_name"] {
             if s(&incoming, key).is_empty() && !s(old, key).is_empty() {
@@ -145,6 +224,24 @@ pub fn reaction(message: &mut Value, r: &Value, canonical_sender: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn formatting_preserves_emoji_offsets_and_literal_punctuation() {
+        let ft = markup("😀 *bold* hello.");
+        assert_eq!(ft["text"], "😀 bold hello.");
+        assert_eq!(ft["entities"][0]["offset"], 3);
+        assert_eq!(to_markup(&ft), "😀 *bold* hello.");
+    }
+    #[test]
+    fn merged_aliases_keep_reactions_from_both_copies() {
+        let mut ms = vec![];
+        let mut a = json!({"id":"same","kind":"image"});
+        reaction(&mut a, &json!({"emoji":"❤️","timestamp_ms":20}), "a");
+        merge_message(&mut ms, a);
+        let mut b = json!({"id":"same","kind":"image"});
+        reaction(&mut b, &json!({"emoji":"👍","timestamp_ms":10}), "b");
+        merge_message(&mut ms, b);
+        assert_eq!(ms[0]["_reactions"].as_object().unwrap().len(), 2);
+    }
     #[test]
     fn echo_with_reaction_does_not_duplicate_photo() {
         let mut v = vec![];

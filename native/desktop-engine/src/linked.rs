@@ -146,6 +146,21 @@ impl Engine {
                 }
             }
         }
+        let pending = v.state.pending.entry(a.into()).or_default();
+        for key in pending.keys().cloned().collect::<Vec<_>>() {
+            if let Some(suffix) = key.strip_prefix(&format!("{old}\n")) {
+                let target = format!("{new}\n{suffix}");
+                let entries = pending.remove(&key).unwrap_or_default();
+                pending.entry(target).or_default().extend(entries);
+            }
+        }
+        for entries in pending.values_mut() {
+            for e in entries {
+                if s(e, "sender") == old {
+                    e["sender"] = json!(new)
+                }
+            }
+        }
         v.dirty = true;
         drop(v);
         self.emit(
@@ -162,12 +177,13 @@ impl Engine {
    "logged_out"=>self.emit(a,json!({"@type":"updateAuthorizationState","authorization_state":{"@type":"authorizationStateClosed"}})),
    "fatal"|"pair_error"|"outdated"|"banned"=>self.emit(a,json!({"@type":"error","message":if s(&e,"error").is_empty(){s(&e,"t")}else{s(&e,"error")}})),
    "chat"=>{
-    let j=self.canonical(a,s(&e,"jid"));if !s(&e,"pn").is_empty()&&!s(&e,"lid").is_empty(){self.merge_alias(a,s(&e,"lid"),s(&e,"pn"))}
+    if !s(&e,"pn").is_empty()&&!s(&e,"lid").is_empty(){self.merge_alias(a,s(&e,"lid"),s(&e,"pn"))}
+    let j=self.canonical(a,s(&e,"jid"));
     let mut fields=e.clone();fields.as_object_mut().unwrap().remove("messages");
     // App-state mute actions are authoritative, even when a delayed history snapshot follows.
     {let v=self.vault.lock().unwrap();if v.state.chats.get(a).and_then(|m|m.get(&j)).is_some_and(|c|n(c,"_mute_stamp")>0){fields.as_object_mut().unwrap().remove("mute_end");}}
     self.update_chat(a,&j,fields);
-    let messages=array(&e,"messages");for m in messages.iter().filter(|m|s(m,"kind")!="reaction"){self.apply_linked(a,json_with(m,"t",json!("msg")))}for m in messages.iter().filter(|m|s(m,"kind")=="reaction"){self.apply_linked(a,json_with(m,"t",json!("msg")))}
+    let messages=array(&e,"messages");for m in messages.iter().filter(|m|s(m,"kind")!="reaction"){self.apply_linked(a,json_with(&json_with(m,"_history",json!(true)),"t",json!("msg")))}for m in messages.iter().filter(|m|s(m,"kind")=="reaction"){self.apply_linked(a,json_with(&json_with(m,"_history",json!(true)),"t",json!("msg")))}
    },
    "msg"=>{
     let j=self.canonical(a,s(&e,"chat"));if j.is_empty(){return}
@@ -187,7 +203,7 @@ impl Engine {
      let existed=ms.iter().any(|m|s(m,"id")==s(&e,"id"));let rawid=s(&e,"id").to_string();let embedded=array(&e,"reactions");
      merge_message(ms,e.clone());let m=ms.iter_mut().find(|m|s(m,"id")==rawid).unwrap();
      for r in embedded.iter().chain(pending.iter()){let who=if b(r,"from_me"){"self"}else{s(r,"sender")};match s(r,"kind"){"edit"=>{m["text"]=r["text"].clone();m["edit_date"]=r["ts"].clone()},"revoke"=>m["kind"]=json!("revoke"),_=>reaction(m,r,who)}}
-     let update=message(m);if !existed&&!b(&e,"from_me")&&s(&e,"t")=="msg" {let c=v.state.chats.get_mut(a).unwrap().get_mut(&j).unwrap();c["unread"]=json!(n(c,"unread")+1)}
+     let update=message(m);if !existed&&!b(&e,"from_me")&&!b(&e,"_history")&&s(&e,"t")=="msg" {let c=v.state.chats.get_mut(a).unwrap().get_mut(&j).unwrap();c["unread"]=json!(n(c,"unread")+1)}
      v.dirty=true;drop(v);self.emit(a,json!({"@type":"updateNewMessage","message":update}));
     }self.publish_chat(a,&j);
    },
@@ -348,12 +364,25 @@ impl Engine {
                     _ => "document",
                 };
                 let mut args = json!({"chat":jid});
-                let text = if is_text {
-                    s(&content["text"], "text")
+                let formatted = if is_text {
+                    &content["text"]
                 } else {
-                    s(&content["caption"], "text")
+                    &content["caption"]
                 };
+                let rendered = to_markup(formatted);
+                let text = rendered.as_str();
                 args[if is_text { "text" } else { "caption" }] = json!(text);
+                let expiration = self
+                    .vault
+                    .lock()
+                    .unwrap()
+                    .state
+                    .chats
+                    .get(a)
+                    .and_then(|cs| cs.get(&jid))
+                    .map(|c| n(c, "ephemeral"))
+                    .unwrap_or(0);
+                args["expiration"] = json!(expiration);
                 let mut path = String::new();
                 if !is_text {
                     for key in [
@@ -389,7 +418,7 @@ impl Engine {
                     }
                 }
                 if let Ok(reply) = self.raw_message(a, &jid, n(&r["reply_to"], "message_id")) {
-                    args["reply_id"] = reply["id"].clone();
+                    args["reply_to"] = reply["id"].clone();
                     args["reply_sender"] = reply["sender"].clone();
                     args["reply_text"] = reply["text"].clone();
                 }
@@ -568,11 +597,7 @@ impl Engine {
                     v.state
                         .messages
                         .get(a)
-                        .and_then(|m| {
-                            m.values()
-                                .flatten()
-                                .find(|m| id(s(m, "id")) & 0x7fff_ffff == fid)
-                        })
+                        .and_then(|m| m.values().flatten().find(|m| file_id(m) == fid))
                         .cloned()
                 }
                 .context("File not found")?;
@@ -641,8 +666,26 @@ impl Engine {
                 )
             }
             "getUser" | "getUserFullInfo" => {
-                let j = self.jid(a, n(&r, "user_id"))?;
-                let cv = self.chat_value(a, &j);
+                let profile = self
+                    .vault
+                    .lock()
+                    .unwrap()
+                    .state
+                    .profiles
+                    .get(a)
+                    .cloned()
+                    .unwrap_or_default();
+                let is_me = id(s(&profile, "jid")) == n(&r, "user_id");
+                let j = if is_me {
+                    s(&profile, "jid").to_string()
+                } else {
+                    self.jid(a, n(&r, "user_id"))?
+                };
+                let cv = if is_me {
+                    json!({"title":s(&profile,"name")})
+                } else {
+                    self.chat_value(a, &j)
+                };
                 Ok(
                     json!({"@type":if typ=="getUser"{"user"}else{"userFullInfo"},"id":n(&r,"user_id"),"first_name":s(&cv,"title"),"phone_number":j.split('@').next().unwrap_or(""),"bio":{"text":""}}),
                 )
@@ -766,12 +809,12 @@ impl Engine {
             }
             "setPollAnswer" => {
                 let m = raw()?;
-                let options = array(&m, "options");
+                let options = array(&m, "poll_options");
                 let selected = array(&r, "option_ids")
                     .iter()
                     .filter_map(|v| options.get(v.as_u64()? as usize).cloned())
                     .collect::<Vec<_>>();
-                self.network(a,c,p,"poll_vote",json!({"chat":jid,"target":s(&m,"id"),"creator":s(&m,"sender"),"secret":s(&m,"secret"),"options":selected})).await
+                self.network(a,c,p,"poll_vote",json!({"chat":jid,"target":s(&m,"id"),"creator":s(&m,"sender"),"secret":s(&m,"poll_secret"),"options":selected})).await
             }
             "getMessageAvailableReactions" => Ok(
                 json!({"@type":"availableReactions","top_reactions":(["👍","❤️","😂","😮","😢","🙏"]).iter().map(|e|json!({"type":{"@type":"reactionTypeEmoji","emoji":e}})).collect::<Vec<_>>()}),

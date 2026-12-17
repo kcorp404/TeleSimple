@@ -1,9 +1,15 @@
 import AVFoundation
+
 import AVKit
+
 import AppKit
+
 import PDFKit
+
 import SwiftUI
+
 import UniformTypeIdentifiers
+
 import WebKit
 
 struct RichText: View {
@@ -63,7 +69,9 @@ struct MessageContent: View {
   @State private var spoiler = false
   @State private var player: AVPlayer?
   var content: J { message.content }
-  var actualFile: J { store.files[message.file["id"].integer] ?? message.file }
+  var actualFile: J {
+    store.files["\(message.account):\(message.file["id"].integer)"] ?? message.file
+  }
   var body: some View {
     VStack(alignment: .leading, spacing: 8) {
       switch content.type {
