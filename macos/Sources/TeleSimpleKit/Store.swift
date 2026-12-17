@@ -1,5 +1,7 @@
 import AppKit
+
 import SwiftUI
+
 import UserNotifications
 
 @MainActor final class Store: ObservableObject {
@@ -126,7 +128,7 @@ import UserNotifications
   {
     try await engine.call("td", account: account ?? active, args: td(type, args), timeout: 900)
   }
-  func perform(_ action: @escaping () async throws -> Void) async {
+  func perform(_ action: () async throws -> Void) async {
     do { try await action() } catch { self.error = error.localizedDescription }
   }
   func command(_ type: String, _ args: [String: J] = [:], account: String? = nil) {
@@ -367,8 +369,8 @@ import UserNotifications
       ft = try await engine.call(
         "td.execute",
         args: td(
-          "parseTextEntities",
-          ["text": .string(text), "parse_mode": td("textParseModeMarkdown", ["version": 2])]))
+          "parseMarkdown",
+          ["text": formatted(text)]))
     }
     if let edit {
       let type = edit.content.type == "messageText" ? "editMessageText" : "editMessageCaption"
