@@ -3,6 +3,23 @@ import XCTest
 @testable import TeleSimpleKit
 
 final class ModelTests: XCTestCase {
+  @MainActor func testContactRecordsStayOutOfTheConversationList() {
+    let store = Store()
+    store.active = "a"
+    let contact = Chat(
+      account: "a", value: td("chat", ["id": 1, "title": "Contact", "positions": .array([])]))
+    let chat = Chat(
+      account: "a",
+      value: td(
+        "chat",
+        [
+          "id": 2, "title": "Conversation",
+          "positions": .array([.object(["order": 1, "list": td("chatListMain")])]),
+        ]))
+    store.chats[contact.id] = contact
+    store.chats[chat.id] = chat
+    XCTAssertEqual(store.visibleChats.map(\.number), [2])
+  }
   func testLongMessagesKeepUnicodeAndFormattingAcrossChunks() {
     let text = String(repeating: "😀 *hello* 🇨🇦 ", count: 600)
     let original = formatted(text).merged([

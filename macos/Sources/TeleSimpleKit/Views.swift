@@ -32,11 +32,23 @@ struct RootView: View {
       } else {
         NavigationSplitView {
           VStack(spacing: 0) {
-            Picker("Account", selection: $store.active) {
-              ForEach(store.accounts, id: \.self) { a in
-                Text(a["name"].text.isEmpty ? a["platform"].text.capitalized : a["name"].text).tag(
-                  a["id"].text)
-              }
+            HStack {
+              Text("Account").foregroundStyle(.secondary)
+              Menu {
+                ForEach(store.accounts, id: \.self) { a in
+                  Button(a["name"].text.isEmpty ? a["platform"].text.capitalized : a["name"].text) {
+                    store.active = a["id"].text
+                  }
+                }
+              } label: {
+                HStack {
+                  let a = store.account(store.active)
+                  Text(a["name"].text.isEmpty ? a["platform"].text.capitalized : a["name"].text)
+                    .foregroundStyle(.primary)
+                  Spacer()
+                }
+              }.menuStyle(.borderlessButton).padding(5).background(
+                .quaternary, in: RoundedRectangle(cornerRadius: 5))
             }.padding()
             HStack {
               TextField("Search chats", text: $store.query).textFieldStyle(.roundedBorder)

@@ -1,10 +1,25 @@
 import AVFoundation
 import AVKit
 import AppKit
+import LinkPresentation
 import PDFKit
 import SwiftUI
 import UniformTypeIdentifiers
 import WebKit
+
+@MainActor func outgoingLinkPreview(_ text: String) async -> [String: J] {
+  guard let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue),
+    let url = detector.firstMatch(in: text, range: NSRange(text.startIndex..., in: text))?.url,
+    ["https", "http"].contains(url.scheme ?? "")
+  else { return [:] }
+  let provider = LPMetadataProvider()
+  provider.timeout = 5
+  guard let metadata = try? await provider.startFetchingMetadata(for: url) else { return [:] }
+  return [
+    "link_preview_url": .string(url.absoluteString),
+    "link_preview_title": .string(metadata.title ?? url.host ?? url.absoluteString),
+  ]
+}
 
 @MainActor func mediaMetadata(_ url: URL, video: Bool) async -> [String: J] {
   var fields: [String: J] = [:]
@@ -72,7 +87,6 @@ func packedWaveform(_ samples: [CGFloat]) -> Data {
   }
   return Data(bytes)
 }
-
 struct RichText: View {
   let value: J
   @State private var spoilers = false
@@ -267,12 +281,42 @@ struct MessageContent: View {
     }
   }
   var shouldAutoDownload: Bool {
-    message.file != .null && store.settings["autoDownload"] != .bool(false)
-      && actualFile["size"].integer < max(
-        1,
-        store.settings["downloadLimitMB"].integer == 0
-          ? 10 : store.settings["downloadLimitMB"].integer) * 1024 * 1024
-      && ["messagePhoto", "messageSticker", "messageVoiceNote"].contains(content.type)
+    guard message.file != .null, store.settings["autoDownload"] != .bool(false) else {
+      return false
+    }
+    let type = store.chats["\(message.account):\(message.chat)"]?.value["type"] ?? .null
+    let scope =
+      type["is_channel"].flag
+      ? "Channels"
+      : ["chatTypeBasicGroup", "chatTypeSupergroup"].contains(type.type) ? "Groups" : "Private"
+    let kind: String
+    let fallback: Bool
+    let limit: Int64
+    switch content.type {
+    case "messagePhoto":
+      kind = "Photos" + scope
+      fallback = true
+      limit = 20
+    case "messageVideo", "messageVideoNote":
+      kind = "Videos" + scope
+      fallback = scope == "Private"
+      limit = store.settings["maxVideoMB"].integer == 0 ? 15 : store.settings["maxVideoMB"].integer
+    case "messageDocument", "messageAudio":
+      kind = "Files" + scope
+      fallback = scope == "Private"
+      limit = store.settings["maxFileMB"].integer == 0 ? 3 : store.settings["maxFileMB"].integer
+    case "messageVoiceNote":
+      kind = "VoiceNotes"
+      fallback = true
+      limit = 20
+    case "messageSticker", "messageAnimation":
+      kind = "StickersAndGifs"
+      fallback = true
+      limit = 20
+    default: return false
+    }
+    return (store.settings[kind] == .null ? fallback : store.settings[kind].flag)
+      && actualFile["size"].integer < max(1, limit) * 1024 * 1024
   }
   var duration: Int64 {
     content["voice_note"]["duration"].integer + content["audio"]["duration"].integer

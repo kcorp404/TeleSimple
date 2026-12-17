@@ -3,6 +3,9 @@ use std::path::{Path, PathBuf};
 /// intentionally outside this traversal, including files reached through symbolic links.
 pub fn files(root: &Path) -> Vec<PathBuf> {
     let mut result = vec![];
+    if std::fs::symlink_metadata(root).is_ok_and(|m| m.file_type().is_symlink()) {
+        return result;
+    }
     let Ok(entries) = std::fs::read_dir(root) else {
         return result;
     };
@@ -20,10 +23,26 @@ pub fn files(root: &Path) -> Vec<PathBuf> {
     result
 }
 pub fn directories(root: &Path, account: &str) -> Vec<PathBuf> {
-    vec![
+    let candidates = vec![
         root.join("accounts").join(account).join("media"),
         root.join("temp"),
-    ]
+    ];
+    candidates
+        .into_iter()
+        .filter(|path| {
+            let Ok(relative) = path.strip_prefix(root) else {
+                return false;
+            };
+            let mut current = root.to_path_buf();
+            for component in relative.components() {
+                current.push(component);
+                if std::fs::symlink_metadata(&current).is_ok_and(|m| m.file_type().is_symlink()) {
+                    return false;
+                }
+            }
+            true
+        })
+        .collect()
 }
 #[cfg(test)]
 mod tests {

@@ -67,7 +67,9 @@ import UserNotifications
   func account(_ id: String) -> J { accounts.first { $0["id"].text == id } ?? .null }
   var visibleChats: [Chat] {
     chats.values.filter { c in
-      guard c.account == active, c.archived == archive else { return false }
+      guard c.account == active, c.archived == archive, !c.value["positions"].items.isEmpty else {
+        return false
+      }
       if folder != 0
         && !c.value["positions"].items.contains(where: {
           $0["list"]["chat_folder_id"].integer == folder
@@ -529,8 +531,15 @@ import UserNotifications
       contents.append(td("inputMessage\(kind)", metadata))
     }
     if contents.isEmpty {
-      contents = splitFormatted(ft).map {
-        td("inputMessageText", ["text": $0, "link_preview_options": .null, "clear_draft": true])
+      let preview =
+        account(chat.account)["platform"].text == "telegram"
+        ? [:] : await outgoingLinkPreview(ft["text"].text)
+      contents = splitFormatted(ft).enumerated().map { index, part in
+        td(
+          "inputMessageText",
+          ["text": part, "link_preview_options": .null, "clear_draft": true].merging(
+            index == 0 ? preview : [:]
+          ) { _, new in new })
       }
     } else if ft["text"].text.utf16.count > 1024 {
       let overflow = splitFormatted(ft, limit: 1024).dropFirst().map {

@@ -1,5 +1,8 @@
 # TeleSimple — feature status (0.9.0-beta.1)
 
+This inventory covers the Windows application. The native Rust + Swift macOS implementation
+and its signed-in acceptance checks are tracked in [MACOS-PARITY.md](docs/MACOS-PARITY.md).
+
 Legend:
 - ✅ **Verified** — exercised by automated tests against the real TDLib, or run and observed in the app.
 - 🟡 **Implemented, needs account testing** — real TDLib calls are wired end to end, but it has not yet been

@@ -193,7 +193,7 @@ pub fn chat(jid: &str, c: &Value, messages: &[Value]) -> Value {
     } else {
         (last.map(|m| n(m, "ts")).unwrap_or(n(c, "ts"))).max(1)
     };
-    json!({"@type":"chat","id":chat_id(jid),"title":title,"_jid":jid,"type":if jid.ends_with("@g.us"){json!({"@type":"chatTypeBasicGroup","basic_group_id":chat_id(jid)})}else{json!({"@type":"chatTypePrivate","user_id":id(jid)})},"positions":[{"list":{"@type":if b(c,"archived"){"chatListArchive"}else{"chatListMain"}},"order":order,"is_pinned":b(c,"pinned")}],"notification_settings":{"mute_for":mute,"use_default_mute_for":false},"unread_count":n(c,"unread"),"is_marked_as_unread":b(c,"marked_unread"),"last_message":last.map(message),"draft_message":c["draft"],"permissions":{"can_send_basic_messages":!b(c,"read_only"),"can_send_photos":!b(c,"read_only")},"message_auto_delete_time":n(c,"ephemeral")})
+    json!({"@type":"chat","id":chat_id(jid),"title":title,"_jid":jid,"type":if jid.ends_with("@g.us"){json!({"@type":"chatTypeBasicGroup","basic_group_id":chat_id(jid)})}else{json!({"@type":"chatTypePrivate","user_id":id(jid)})},"positions":if b(c,"_contact_only"){json!([])}else{json!([{"list":{"@type":if b(c,"archived"){"chatListArchive"}else{"chatListMain"}},"order":order,"is_pinned":b(c,"pinned")}])},"notification_settings":{"mute_for":mute,"use_default_mute_for":false},"unread_count":n(c,"unread"),"is_marked_as_unread":b(c,"marked_unread"),"last_message":last.map(message),"draft_message":c["draft"],"permissions":{"can_send_basic_messages":!b(c,"read_only"),"can_send_photos":!b(c,"read_only")},"message_auto_delete_time":n(c,"ephemeral")})
 }
 pub fn merge_message(list: &mut Vec<Value>, mut incoming: Value) {
     if s(&incoming, "id").is_empty() {
@@ -218,7 +218,15 @@ pub fn merge_message(list: &mut Vec<Value>, mut incoming: Value) {
         for (sender, value) in incoming_reactions.as_object().into_iter().flatten() {
             reaction(&mut incoming, value, sender)
         }
-        for key in ["caption", "blob", "mime", "file_name"] {
+        for key in [
+            "caption",
+            "blob",
+            "mime",
+            "file_name",
+            "link",
+            "link_title",
+            "link_desc",
+        ] {
             if s(&incoming, key).is_empty() && !s(old, key).is_empty() {
                 incoming[key] = old[key].clone()
             }

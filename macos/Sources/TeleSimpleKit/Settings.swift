@@ -298,10 +298,26 @@ struct SettingsView: View {
   var dataSettings: some View {
     Group {
       Toggle(
-        "Automatically download small photos, stickers and voice notes",
+        "Enable automatic downloads",
         isOn: flag("autoDownload", default: true))
-      Picker("Automatic download size limit", selection: integer("downloadLimitMB", default: 10)) {
-        ForEach([1, 5, 10, 25, 50], id: \.self) { Text("\($0) MB").tag(Int64($0)) }
+      Section("Automatic downloads by conversation") {
+        ForEach(["Private", "Groups", "Channels"], id: \.self) { scope in
+          Toggle("Photos · \(scope.lowercased())", isOn: flag("Photos" + scope, default: true))
+          Toggle(
+            "Videos · \(scope.lowercased())",
+            isOn: flag("Videos" + scope, default: scope == "Private"))
+          Toggle(
+            "Files/audio · \(scope.lowercased())",
+            isOn: flag("Files" + scope, default: scope == "Private"))
+        }
+        Toggle("Voice notes", isOn: flag("VoiceNotes", default: true))
+        Toggle("Stickers and GIFs", isOn: flag("StickersAndGifs", default: true))
+        Picker("Video size limit", selection: integer("maxVideoMB", default: 15)) {
+          ForEach([5, 15, 25, 50], id: \.self) { Text("\($0) MB").tag(Int64($0)) }
+        }
+        Picker("File size limit", selection: integer("maxFileMB", default: 3)) {
+          ForEach([1, 3, 10, 25], id: \.self) { Text("\($0) MB").tag(Int64($0)) }
+        }
       }
       Text(
         "Cached files: \(ByteCountFormatter.string(fromByteCount:storage["files_size"].integer,countStyle:.file))"

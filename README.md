@@ -1,14 +1,14 @@
 # TeleSimple
 
-**An unofficial, native Windows Telegram client built on TDLib.** Calm, premium design; real
-Telegram underneath. TeleSimple is not made or endorsed by Telegram.
+**An unofficial desktop messenger for Windows and macOS, built on TDLib, whatsapp-rust and signal-cli.**
+TeleSimple is not made or endorsed by Telegram, WhatsApp or Signal.
 
-- Native WPF / .NET 10 application — no Electron, no WebView, no Telegram Web.
+- Native WPF / .NET 10 on Windows; native SwiftUI/AppKit with a Rust backend on macOS. No Electron or Telegram Web.
 - Telegram protocol handled by **TDLib 1.8.69** (Telegram's official client library).
-- Encrypted local database (key protected by Windows DPAPI), no telemetry. GitHub is contacted only to download the emoji font.
+- Encrypted local message cache; keys protected by DPAPI on Windows and Keychain on macOS. No telemetry. Optional runtimes are downloaded from their publishers with checksum validation.
 - Light / dark / system themes, six accent colours, compact density, adjustable message size.
 - **Telegram voice and video calls** — TDLib handles call signalling and key exchange; media runs on
-  [NTgCalls](https://github.com/pytgcalls/ntgcalls) (WebRTC/tgcalls), loaded as `ntgcalls.dll`.
+  [NTgCalls](https://github.com/pytgcalls/ntgcalls) (WebRTC/tgcalls), using native NTgCalls libraries on each platform.
 - **WhatsApp accounts too (unofficial, use at your own risk)** — link WhatsApp as a companion device
   through [whatsapp-rust](https://github.com/oxidezap/whatsapp-rust) and switch between Telegram and
   WhatsApp accounts like in a unified messenger. Each account keeps its own chats; there is no merged inbox.
@@ -16,7 +16,7 @@ Telegram underneath. TeleSimple is not made or endorsed by Telegram.
   [signal-cli](https://github.com/AsamK/signal-cli), with the same WhatsApp-style chat UI. signal-cli and a Java
   runtime are downloaded on first use (about 185 MB) and kept up to date; nothing extra ships in the installer.
 
-> Status: **beta (0.9.0-beta.9)**. See [FEATURES.md](FEATURES.md) for exactly what is implemented
+> Status: **beta (Windows 0.9.0-beta.9; native macOS 0.10.0-beta.1)**. See [FEATURES.md](FEATURES.md) for exactly what is implemented
 > and verified, and [ROADMAP.md](ROADMAP.md) for known gaps.
 
 ## Install
@@ -37,10 +37,11 @@ data (`%LOCALAPPDATA%\TeleSimple`: session, cache, settings, logs). Your Telegra
 
 ## Continuous integration
 
-- **macOS DMG** (`.github/workflows/macos-arm64.yml`): builds and tests the WhatsApp bridge and shared
-  messaging core on Apple silicon, publishes the Avalonia desktop app as a self-contained `.app`, signs it
-  ad hoc, creates and verifies a DMG, and smoke-launches the packaged app without connecting an account.
-  Download the `TeleSimple-macos-arm64` artifact from a successful run. See [Mac installation and limitations](docs/MACOS.md).
+- **macOS Rust + Swift DMG** (`.github/workflows/macos-arm64.yml`): builds/tests the native Swift frontend,
+  Rust service and WhatsApp bridge; bundles TDLib, NTgCalls and LGPL media tools; signs/verifies the app and
+  DMG, tests packaged IPC/codecs, and renders offline light/dark conversation fixtures. Download the
+  `TeleSimple-macos-arm64` artifact from a successful run. See [Mac installation](docs/MACOS.md) and
+  [implementation coverage and account testing](docs/MACOS-PARITY.md).
 - **Windows** (`.github/workflows/windows.yml`, run manually): tests, bridge, and a self-contained `win-x64` zip.
 
 ## Licence
@@ -101,7 +102,8 @@ Developer environment variables:
 src/TeleSimple.Core   TDLib session, auth state machine, update cache, services, storage (no UI)
                       WhatsApp/: WaSession (WhatsApp behind the same session API), local store, formatting
 native/wa-bridge      Rust bridge around whatsapp-rust, JSON lines over stdio (telesimple-wa.exe)
-src/TeleSimple.Desktop Avalonia desktop preview for macOS (Telegram and WhatsApp)
+macos/               Native SwiftUI/AppKit macOS frontend (Telegram, WhatsApp, Signal)
+native/desktop-engine Rust TDLib/WhatsApp/Signal service, encrypted state and call-media bridge
 src/TeleSimple.App    WPF app: design system, views, view-models, Windows integration
 tests/                xUnit tests (run against the real tdjson.dll)
 build/                publish script, Inno Setup script, icon generator

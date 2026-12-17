@@ -106,6 +106,25 @@ impl Engine {
         drop(v);
         self.publish_chat(a, j);
     }
+    fn update_contact(&self, a: &str, j: &str, name: &str, saved: bool) {
+        let mut v = self.vault.lock().unwrap();
+        let c = v
+            .state
+            .chats
+            .entry(a.into())
+            .or_default()
+            .entry(j.into())
+            .or_insert(json!({"_contact_only":true}));
+        if !name.is_empty() {
+            c["name"] = json!(name);
+            if saved {
+                c["_saved_name"] = json!(name)
+            }
+        }
+        v.dirty = true;
+        drop(v);
+        self.publish_chat(a, j);
+    }
     pub fn expire(&self) {
         let mut changed = vec![];
         let mut deleted = vec![];
@@ -228,7 +247,7 @@ impl Engine {
    "chat"=>{
     if !s(&e,"pn").is_empty()&&!s(&e,"lid").is_empty(){self.merge_alias(a,s(&e,"lid"),s(&e,"pn"))}
     let j=self.canonical(a,s(&e,"jid"));
-    let mut fields=e.clone();fields.as_object_mut().unwrap().remove("messages");if n(&fields,"mute_end")>10_000_000_000{fields["mute_end"]=json!(n(&fields,"mute_end")/1000)}
+    let mut fields=e.clone();fields["_contact_only"]=json!(false);fields.as_object_mut().unwrap().remove("messages");if n(&fields,"mute_end")>10_000_000_000{fields["mute_end"]=json!(n(&fields,"mute_end")/1000)}
     // App-state mute actions are authoritative, even when a delayed history snapshot follows.
     {let v=self.vault.lock().unwrap();if v.state.chats.get(a).and_then(|m|m.get(&j)).is_some_and(|c|n(c,"_mute_stamp")>0){fields.as_object_mut().unwrap().remove("mute_end");}}
     self.update_chat(a,&j,fields);
@@ -238,7 +257,7 @@ impl Engine {
     let j=self.canonical(a,s(&e,"chat"));if j.is_empty(){return}
     let mut e=e.clone();e["chat"]=json!(j);let mut sender=self.canonical(a,s(&e,"sender"));if sender.is_empty()&&b(&e,"from_me"){sender=self.vault.lock().unwrap().state.profiles.get(a).map(|p|s(p,"jid").to_string()).unwrap_or_default()}e["sender"]=json!(sender);
     let kind=s(&e,"kind").to_string();let mut v=self.vault.lock().unwrap();
-    v.state.chats.entry(a.into()).or_default().entry(j.clone()).or_insert(json!({"name":s(&e,"push_name")}));
+    v.state.chats.entry(a.into()).or_default().entry(j.clone()).or_insert(json!({"name":s(&e,"push_name")}))["_contact_only"]=json!(false);
     if kind=="reaction"||kind=="edit"||kind=="revoke"||kind=="poll_vote"{
      let target=s(&e,"target").to_string();let ms=v.state.messages.entry(a.into()).or_default().entry(j.clone()).or_default();
      if let Some(m)=ms.iter_mut().find(|m|s(m,"id")==target){
@@ -261,8 +280,8 @@ impl Engine {
    "chat_deleted"|"chat_cleared"=>{let j=self.canonical(a,s(&e,"jid"));let mut v=self.vault.lock().unwrap();let ids=v.state.messages.entry(a.into()).or_default().remove(&j).unwrap_or_default().iter().map(|m|n(m,"_id")).collect::<Vec<_>>();if s(&e,"t")=="chat_deleted"{v.state.chats.entry(a.into()).or_default().remove(&j);}else if let Some(c)=v.state.chats.entry(a.into()).or_default().get_mut(&j){c["unread"]=json!(0)}v.dirty=true;drop(v);self.emit(a,json!({"@type":"updateDeleteMessages","chat_id":chat_id(&j),"message_ids":ids}));if s(&e,"t")=="chat_deleted"{self.emit(a,json!({"@type":"updateDeleteChat","chat_id":chat_id(&j)}));}else{self.publish_chat(a,&j)}},
    "lid_map"=>for m in array(&e,"maps"){self.merge_alias(a,s(&m,"lid"),s(&m,"pn"))},
    "number_changed"=>self.merge_alias(a,s(&e,"old"),s(&e,"new")),
-   "pushnames"=>for m in array(&e,"names"){self.update_chat(a,&self.canonical(a,s(&m,"jid")),json!({"name":s(&m,"name")}))},
-   "contact"=>self.update_chat(a,&self.canonical(a,s(&e,"jid")),json!({"name":s(&e,"full_name"),"_saved_name":s(&e,"full_name")})),
+   "pushnames"=>for m in array(&e,"names"){self.update_contact(a,&self.canonical(a,s(&m,"jid")),s(&m,"name"),false)},
+   "contact"=>self.update_contact(a,&self.canonical(a,s(&e,"jid")),s(&e,"full_name"),true),
    "typing"=>self.emit(a,json!({"@type":"updateChatAction","chat_id":chat_id(&self.canonical(a,s(&e,"chat"))),"sender_id":{"@type":"messageSenderUser","user_id":id(s(&e,"sender"))},"action":{"@type":if s(&e,"state")=="composing"{"chatActionTyping"}else{"chatActionCancel"}}})),
    "receipt"=>{
     let j=self.canonical(a,s(&e,"chat"));let typ=s(&e,"type");
@@ -452,7 +471,12 @@ impl Engine {
                 self.replay(a);
                 Ok(ok)
             }
-            "getChat" | "openChat" => Ok(self.chat_value(a, &jid)),
+            "getChat" | "openChat" => {
+                if typ == "openChat" {
+                    self.update_chat(a, &jid, json!({"_contact_only":false}))
+                }
+                Ok(self.chat_value(a, &jid))
+            }
             "closeChat" => Ok(ok),
             "getChatHistory"
             | "searchChatMessages"
@@ -553,6 +577,14 @@ impl Engine {
                 let rendered = to_markup(formatted);
                 let text = rendered.as_str();
                 args[if is_text { "text" } else { "caption" }] = json!(text);
+                for (source, dest) in [
+                    ("link_preview_url", "link_url"),
+                    ("link_preview_title", "link_title"),
+                ] {
+                    if !s(content, source).is_empty() {
+                        args[dest] = content[source].clone()
+                    }
+                }
                 let expiration = self
                     .vault
                     .lock()
@@ -632,6 +664,14 @@ impl Engine {
                     .unwrap_or_default();
                 let mut m = json!({"t":"msg","chat":jid,"id":s(&result,"message_id"),"sender":s(&profile,"jid"),"from_me":true,"kind":if is_text{"text"}else{kind},"ts":now()/1000,"text":if is_text{text}else{""},"caption":if is_text{""}else{text},"_local":path,"blob":s(&result,"blob"),"file_name":std::path::Path::new(&path).file_name().unwrap_or_default().to_string_lossy(),"mime":mime_guess::from_path(&path).first_or_octet_stream().essence_str()});
                 m["size"] = json!(std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0));
+                for (source, dest) in [
+                    ("link_preview_url", "link"),
+                    ("link_preview_title", "link_title"),
+                ] {
+                    if !s(content, source).is_empty() {
+                        m[dest] = content[source].clone()
+                    }
+                }
                 for key in ["width", "height", "waveform"] {
                     m[key] = content[key].clone()
                 }
@@ -1074,6 +1114,23 @@ fn json_with(v: &Value, key: &str, value: Value) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn contacts_do_not_create_phantom_conversations() {
+        let e = Engine::fixture();
+        let j = "saved@s.whatsapp.net";
+        e.apply_linked("a", json!({"t":"contact","jid":j,"full_name":"Alice"}));
+        assert_eq!(e.chat_value("a", j)["positions"], json!([]));
+        e.apply_linked(
+            "a",
+            json!({"t":"msg","chat":j,"id":"hello","kind":"text","text":"Hi","ts":10}),
+        );
+        assert_eq!(
+            e.chat_value("a", j)["positions"].as_array().unwrap().len(),
+            1
+        );
+        assert_eq!(e.chat_value("a", j)["title"], "Alice");
+        std::fs::remove_dir_all(&e.root).unwrap();
+    }
     #[test]
     fn history_and_live_reactions_share_one_canonical_actor() {
         let e = Engine::fixture();

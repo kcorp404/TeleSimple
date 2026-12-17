@@ -341,6 +341,10 @@ pub async fn call(e: &Engine, a: &str, c: &Arc<RpcChild>, cmd: &str, args: Value
         _ => bail!("{cmd} is not supported by Signal linked devices"),
     };
     if method == "send" {
+        if !s(&args, "link_url").is_empty() {
+            params["previewUrl"] = args["link_url"].clone();
+            params["previewTitle"] = args["link_title"].clone();
+        }
         let ft = crate::model::markup(s(&params, "message"));
         params["message"] = ft["text"].clone();
         let styles = ft["entities"]
