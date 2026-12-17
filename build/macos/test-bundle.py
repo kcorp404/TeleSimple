@@ -39,8 +39,15 @@ with tempfile.TemporaryDirectory(prefix='telesimple-bundle-') as directory:
         assert encoded.read_bytes().startswith(b'OggS')
         decoded = call('media.convert', {'path':str(encoded),'voice':False})['path']
         with wave.open(decoded,'rb') as audio: assert audio.getnframes() > 40000 and audio.getframerate() == 48000
+        # A GIF's logical screen may be larger than its subimage; use a 16x16 canvas so
+        # the system H.264 encoder receives valid even dimensions, without another tool.
+        gif = bytearray(base64.b64decode('R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw=='))
+        gif[6:10] = struct.pack('<HH',16,16)
+        source_gif = root/'animation.gif';source_gif.write_bytes(gif)
+        video = pathlib.Path(call('media.convert', {'path':str(source_gif),'video':True})['path'])
+        assert video.read_bytes()[4:8] == b'ftyp'
         call('shutdown')
-        print('Packaged Rust/TDLib/NTgCalls IPC, encrypted storage and Opus conversion passed')
+        print('Packaged Rust/TDLib/NTgCalls IPC, encrypted storage, Opus and H.264 conversion passed')
     finally:
         process.stdin.close()
         try: process.wait(timeout=10)
