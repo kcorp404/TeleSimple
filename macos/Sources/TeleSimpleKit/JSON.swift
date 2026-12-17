@@ -1,6 +1,6 @@
+/// Int64 is kept as an integer throughout IPC; Telegram message IDs exceed Double's precision.
 import Foundation
 
-/// Int64 is kept as an integer throughout IPC; Telegram message IDs exceed Double's precision.
 public enum J: Codable, Equatable, Hashable {
   case object([String: J])
   case array([J])
@@ -65,6 +65,7 @@ public enum J: Codable, Equatable, Hashable {
   }
   public var integer: Int64 {
     if case .int(let i) = self { return i }
+    if case .string(let s) = self { return Int64(s) ?? 0 }
     return 0
   }
   public var number: Double {
@@ -96,7 +97,6 @@ public func td(_ type: String, _ args: [String: J] = [:]) -> J {
 public func formatted(_ text: String) -> J {
   td("formattedText", ["text": .string(text), "entities": .array([])])
 }
-
 struct Chat: Identifiable, Hashable {
   var account: String
   var value: J

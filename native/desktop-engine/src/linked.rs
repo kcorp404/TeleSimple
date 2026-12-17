@@ -845,3 +845,73 @@ fn json_with(v: &Value, key: &str, value: Value) -> Value {
     v[key] = value;
     v
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn live_mute_wins_over_history_and_older_actions() {
+        let e = Engine::fixture();
+        let a = "one";
+        let j = "123@s.whatsapp.net";
+        e.apply_linked(
+            a,
+            json!({"t":"mute","jid":j,"muted":true,"until":0,"timestamp_ms":200}),
+        );
+        e.apply_linked(
+            a,
+            json!({"t":"chat","jid":j,"name":"Alice","mute_end":0,"unread":2,"messages":[]}),
+        );
+        e.apply_linked(
+            a,
+            json!({"t":"mute","jid":j,"muted":false,"timestamp_ms":100}),
+        );
+        assert_eq!(
+            e.chat_value(a, j)["notification_settings"]["mute_for"],
+            i32::MAX
+        );
+        e.apply_linked(
+            a,
+            json!({"t":"mute","jid":j,"muted":false,"timestamp_ms":300}),
+        );
+        assert_eq!(e.chat_value(a, j)["notification_settings"]["mute_for"], 0);
+        std::fs::remove_dir_all(&e.root).unwrap();
+    }
+    #[test]
+    fn initial_history_does_not_increment_unread() {
+        let e = Engine::fixture();
+        let j = "123@s.whatsapp.net";
+        e.apply_linked("a",json!({"t":"chat","jid":j,"unread":4,"messages":[{"chat":j,"id":"m","kind":"text","text":"old","ts":1}]}));
+        assert_eq!(e.chat_value("a", j)["unread_count"], 4);
+        std::fs::remove_dir_all(&e.root).unwrap();
+    }
+    #[test]
+    fn reaction_before_message_survives_alias_merge() {
+        let e = Engine::fixture();
+        let old = "123@lid";
+        let pn = "123@s.whatsapp.net";
+        e.apply_linked("a",json!({"t":"msg","chat":old,"id":"reaction","kind":"reaction","target":"photo","sender":old,"emoji":"❤️","timestamp_ms":5}));
+        e.apply_linked("a", json!({"t":"lid_map","maps":[{"lid":old,"pn":pn}]}));
+        e.apply_linked(
+            "a",
+            json!({"t":"msg","chat":pn,"id":"photo","kind":"image","from_me":true,"ts":1}),
+        );
+        let ms = e.messages("a", pn);
+        assert_eq!(ms.len(), 1);
+        assert_eq!(
+            message(&ms[0])["interaction_info"]["reactions"]["reactions"][0]["total_count"],
+            1
+        );
+        e.apply_linked(
+            "a",
+            json!({"t":"msg","chat":old,"id":"photo","kind":"image","from_me":true,"ts":1}),
+        );
+        assert_eq!(e.messages("a", pn).len(), 1);
+        std::fs::remove_dir_all(&e.root).unwrap();
+    }
+    #[test]
+    fn finite_mutes_expire() {
+        let c = chat("a", &json!({"mute_end":now()/1000-2}), &[]);
+        assert_eq!(c["notification_settings"]["mute_for"], 0);
+    }
+}

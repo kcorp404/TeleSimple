@@ -26,7 +26,9 @@ pub fn s<'a>(v: &'a Value, k: &str) -> &'a str {
     v[k].as_str().unwrap_or("")
 }
 pub fn n(v: &Value, k: &str) -> i64 {
-    v[k].as_i64().unwrap_or(0)
+    v[k].as_i64()
+        .or_else(|| v[k].as_str().and_then(|s| s.parse().ok()))
+        .unwrap_or(0)
 }
 pub fn b(v: &Value, k: &str) -> bool {
     v[k].as_bool().unwrap_or(false)
@@ -55,6 +57,27 @@ pub struct Engine {
     calls: Mutex<Option<calls::Calls>>,
 }
 impl Engine {
+    #[cfg(test)]
+    fn fixture() -> Arc<Self> {
+        let mut random = [0u8; 8];
+        getrandom::fill(&mut random).unwrap();
+        let root =
+            std::env::temp_dir().join(format!("telesimple-test-{}", u64::from_le_bytes(random)));
+        let (out, _) = mpsc::unbounded_channel();
+        let mut vault = vault::Vault::new(&root).unwrap();
+        vault.unlock(&[9u8; 32]).unwrap();
+        Arc::new(Self {
+            root,
+            td_path: PathBuf::new(),
+            wa_path: PathBuf::new(),
+            out,
+            vault: Mutex::new(vault),
+            sessions: tokio::sync::Mutex::new(HashMap::new()),
+            td: OnceLock::new(),
+            #[cfg(target_os = "macos")]
+            calls: Mutex::new(None),
+        })
+    }
     fn telegram(&self) -> Result<Arc<td::Td>> {
         if let Some(td) = self.td.get() {
             return Ok(td.clone());
