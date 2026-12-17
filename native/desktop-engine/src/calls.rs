@@ -257,7 +257,7 @@ impl Calls {
                             peer_tag_len: tags[i].len(),
                         })
                     }
-                    let versions = ready["protocol"]["library_versions"]
+                    let mut versions = ready["protocol"]["library_versions"]
                         .as_array()
                         .into_iter()
                         .flatten()
@@ -269,7 +269,7 @@ impl Calls {
                         user,
                         servers.as_ptr(),
                         servers.len(),
-                        versions.as_ptr(),
+                        versions.as_mut_ptr(),
                         versions.len(),
                         b(ready, "allow_p2p"),
                         custom,
@@ -305,5 +305,18 @@ impl Calls {
 impl Drop for Calls {
     fn drop(&mut self) {
         unsafe { ntg_instance_destroy(self.handle) }
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn bundled_native_protocol_is_available() {
+        let (out, _) = tokio::sync::mpsc::unbounded_channel();
+        let mut calls = Calls::new(out).unwrap();
+        let p = calls.request("protocol", &json!({})).unwrap();
+        assert!(!s(&p, "native_version").is_empty());
+        assert!(n(&p, "max_layer") >= n(&p, "min_layer"));
+        assert!(!p["library_versions"].as_array().unwrap().is_empty());
     }
 }

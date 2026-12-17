@@ -103,6 +103,52 @@ impl Engine {
         drop(v);
         self.publish_chat(a, j);
     }
+    pub fn expire(&self) {
+        let mut changed = vec![];
+        let mut deleted = vec![];
+        let mut v = self.vault.lock().unwrap();
+        let time = now() / 1000;
+        for (a, chats) in v.state.chats.iter_mut() {
+            for (j, c) in chats.iter_mut() {
+                let until = n(c, "mute_end");
+                if until > 0 && until < i32::MAX as i64 && until <= time {
+                    c["mute_end"] = json!(0);
+                    changed.push((a.clone(), j.clone()));
+                }
+            }
+        }
+        for (a, chats) in v.state.messages.iter_mut() {
+            for (j, ms) in chats {
+                let ids = ms
+                    .iter()
+                    .filter(|m| {
+                        n(m, "expiration") > 0
+                            && n(m, "ts") > 0
+                            && n(m, "ts") + n(m, "expiration") <= time
+                    })
+                    .map(|m| n(m, "_id"))
+                    .collect::<Vec<_>>();
+                if !ids.is_empty() {
+                    ms.retain(|m| !ids.contains(&n(m, "_id")));
+                    deleted.push((a.clone(), j.clone(), ids));
+                }
+            }
+        }
+        if !changed.is_empty() || !deleted.is_empty() {
+            v.dirty = true
+        }
+        drop(v);
+        for (a, j) in changed {
+            self.publish_chat(&a, &j)
+        }
+        for (a, j, ids) in deleted {
+            self.emit(
+                &a,
+                json!({"@type":"updateDeleteMessages","chat_id":chat_id(&j),"message_ids":ids}),
+            );
+            self.publish_chat(&a, &j)
+        }
+    }
     fn merge_alias(&self, a: &str, old: &str, new: &str) {
         if old.is_empty() || new.is_empty() || old == new {
             return;
@@ -172,7 +218,7 @@ impl Engine {
     pub fn apply_linked(&self, a: &str, e: Value) {
         match s(&e,"t") {
    "qr"|"pair_code"=>self.emit(a,json!({"@type":"updateAuthorizationState","authorization_state":{"@type":"authorizationStateWaitOtherDeviceConfirmation","link":s(&e,"code"),"is_pairing_code":s(&e,"t")=="pair_code"}})),
-   "connected"=>{let mut v=self.vault.lock().unwrap();v.state.profiles.insert(a.into(),json!({"jid":s(&e,"me"),"name":s(&e,"name")}));v.dirty=true;drop(v);self.emit(a,json!({"@type":"updateAuthorizationState","authorization_state":{"@type":"authorizationStateReady"}}));self.emit(a,json!({"@type":"updateConnectionState","state":{"@type":"connectionStateReady"}}));},
+   "connected"=>{let mut v=self.vault.lock().unwrap();let profile=v.state.profiles.entry(a.into()).or_insert(json!({}));profile["jid"]=e["me"].clone();profile["name"]=e["name"].clone();if let Some(account)=v.state.accounts.get_mut(a){account["name"]=e["name"].clone();account["me"]=e["me"].clone();}v.dirty=true;drop(v);self.emit(a,json!({"@type":"updateAuthorizationState","authorization_state":{"@type":"authorizationStateReady"}}));self.emit(a,json!({"@type":"updateConnectionState","state":{"@type":"connectionStateReady"}}));},
    "disconnected"|"replaced"=>self.emit(a,json!({"@type":"updateConnectionState","state":{"@type":"connectionStateConnecting"},"detail":if s(&e,"t")=="replaced"{"Another WhatsApp client took over this session"}else{s(&e,"error")}})),
    "logged_out"=>self.emit(a,json!({"@type":"updateAuthorizationState","authorization_state":{"@type":"authorizationStateClosed"}})),
    "fatal"|"pair_error"|"outdated"|"banned"=>self.emit(a,json!({"@type":"error","message":if s(&e,"error").is_empty(){s(&e,"t")}else{s(&e,"error")}})),
@@ -218,6 +264,7 @@ impl Engine {
    "receipt"=>{let j=self.canonical(a,s(&e,"chat"));if b(&e,"from_me")||s(&e,"type")=="readself"{self.update_chat(a,&j,json!({"unread":0,"marked_unread":false}));}else{let ids=array(&e,"ids");let mut v=self.vault.lock().unwrap();if let Some(ms)=v.state.messages.get_mut(a).and_then(|m|m.get_mut(&j)){for m in ms.iter_mut().filter(|m|ids.iter().any(|i|i.as_str()==Some(s(m,"id")))){m["_receipt"]=e["type"].clone();}}v.dirty=true;drop(v);self.emit(a,json!({"@type":"updateChatReadOutbox","chat_id":chat_id(&j),"last_read_outbox_message_id":ids.last().and_then(Value::as_str).map(id).unwrap_or(0),"receipt":s(&e,"type")}));}},
    "presence"=>self.emit(a,json!({"@type":"updateUserStatus","user_id":id(s(&e,"jid")),"status":{"@type":if s(&e,"status")=="available"{"userStatusOnline"}else{"userStatusOffline"},"was_online":n(&e,"last_seen")}})),
    "self_name"=>{let mut v=self.vault.lock().unwrap();v.state.profiles.entry(a.into()).or_insert(json!({}))["name"]=e["name"].clone();v.dirty=true;},
+   "group_changed"=>{let _=self.out.send(json!({"event":"groupChanged","account":a,"chat_id":chat_id(&self.canonical(a,s(&e,"jid")))}));},
    "call"|"call_log"=>{let _=self.out.send(json!({"event":"linkedCall","account":a,"data":e}));},
    _=>{}
   }
@@ -252,6 +299,68 @@ impl Engine {
         };
         let raw = || self.raw_message(a, &jid, n(&r, "message_id"));
         match typ {
+            "getChatPhoto" => {
+                let dir = self.root.join("accounts").join(a).join("media");
+                std::fs::create_dir_all(&dir)?;
+                let path = dir.join(format!("avatar-{}.jpg", chat_id(&jid)));
+                let result = self
+                    .network(a, c, p, "avatar", json!({"jid":jid,"path":path}))
+                    .await?;
+                Ok(result)
+            }
+            "getStorageStatisticsFast" | "getStorageStatistics" => {
+                let files = crate::cache::directories(&self.root, a)
+                    .iter()
+                    .flat_map(|p| crate::cache::files(p))
+                    .collect::<Vec<_>>();
+                let size = files
+                    .iter()
+                    .filter_map(|p| p.metadata().ok())
+                    .map(|m| m.len())
+                    .sum::<u64>();
+                Ok(
+                    json!({"@type":"storageStatisticsFast","files_size":size,"file_count":files.len(),"database_size":std::fs::metadata(self.root.join("state.enc")).map(|m|m.len()).unwrap_or(0)}),
+                )
+            }
+            "optimizeStorage" => {
+                let files = crate::cache::directories(&self.root, a)
+                    .iter()
+                    .flat_map(|p| crate::cache::files(p))
+                    .collect::<Vec<_>>();
+                let mut removed = std::collections::BTreeSet::new();
+                for path in files {
+                    if std::fs::remove_file(&path).is_ok() {
+                        removed.insert(path.to_string_lossy().into_owned());
+                    }
+                }
+                let mut v = self.vault.lock().unwrap();
+                if let Some(chats) = v.state.messages.get_mut(a) {
+                    for ms in chats.values_mut() {
+                        for m in ms {
+                            if removed.contains(s(m, "_local")) {
+                                m["_local"] = json!("");
+                            }
+                        }
+                    }
+                }
+                v.dirty = true;
+                Ok(json!({"@type":"storageStatistics","size":0,"count":0,"by_chat":[]}))
+            }
+            "cancelDownloadFile" | "readAllChatMentions" | "readAllChatReactions" => Ok(ok),
+            "getScopeNotificationSettings" => {
+                let v = self.vault.lock().unwrap();
+                Ok(v.state.profiles.get(a).map(|p|p["scopes"][s(&r["scope"],"@type")].clone()).filter(|v|v.is_object()).unwrap_or(json!({"@type":"scopeNotificationSettings","mute_for":0,"show_preview":true})))
+            }
+            "setScopeNotificationSettings" => {
+                let mut v = self.vault.lock().unwrap();
+                let profile = v.state.profiles.entry(a.into()).or_insert(json!({}));
+                if !profile["scopes"].is_object() {
+                    profile["scopes"] = json!({})
+                }
+                profile["scopes"][s(&r["scope"], "@type")] = r["notification_settings"].clone();
+                v.dirty = true;
+                Ok(ok)
+            }
             "requestQrCodeAuthentication" => Ok(ok),
             "setAuthenticationPhoneNumber" => {
                 self.network(a, c, p, "pair_phone", json!({"phone":s(&r,"phone_number")}))
@@ -645,7 +754,13 @@ impl Engine {
                             .collect::<Vec<_>>()
                     })
                     .unwrap_or_default();
-                Ok(json!({"@type":"chats","total_count":ids.len(),"chat_ids":ids}))
+                if typ == "getContacts" || typ == "searchContacts" {
+                    Ok(
+                        json!({"@type":"users","total_count":ids.len(),"user_ids":ids.into_iter().filter(|i|*i>0).collect::<Vec<_>>()}),
+                    )
+                } else {
+                    Ok(json!({"@type":"chats","total_count":ids.len(),"chat_ids":ids}))
+                }
             }
             "createPrivateChat" => {
                 let id = n(&r, "user_id");
@@ -748,7 +863,17 @@ impl Engine {
             }
             "getBasicGroupFullInfo" => {
                 let j = self.jid(a, n(&r, "basic_group_id"))?;
-                self.network(a, c, p, "group_info", json!({"jid":j})).await
+                {
+                    let info = self
+                        .network(a, c, p, "group_info", json!({"jid":j}))
+                        .await?;
+                    self.update_chat(
+                        a,
+                        &j,
+                        json!({"name":s(&info,"subject"),"description":s(&info,"description")}),
+                    );
+                    Ok(info)
+                }
             }
             "createNewBasicGroupChat" => {
                 let mut members = vec![];

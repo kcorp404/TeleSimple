@@ -1,3 +1,4 @@
+mod cache;
 #[cfg(target_os = "macos")]
 mod calls;
 mod child;
@@ -222,13 +223,30 @@ impl Engine {
             "account.remove" => {
                 self.stop(account).await;
                 let mut v = self.vault.lock().unwrap();
+                if !v.state.accounts.contains_key(account)
+                    || !account
+                        .bytes()
+                        .all(|c| c.is_ascii_alphanumeric() || c == b'-')
+                {
+                    bail!("Unknown account")
+                }
                 v.state.accounts.remove(account);
                 v.state.chats.remove(account);
                 v.state.messages.remove(account);
                 v.state.profiles.remove(account);
                 v.state.aliases.remove(account);
+                v.state.pending.remove(account);
                 v.dirty = true;
                 v.save()?;
+                let folder = self.root.join("accounts").join(account);
+                let parent = self.root.join("accounts");
+                if folder.exists() {
+                    let resolved = folder.canonicalize()?;
+                    if !resolved.starts_with(parent.canonicalize()?) {
+                        bail!("Account directory is outside application data")
+                    };
+                    std::fs::remove_dir_all(resolved)?;
+                }
                 Ok(Some(json!({"@type":"ok"})))
             }
             "td.execute" => Ok(Some(self.telegram()?.execute(args.clone())?)),
@@ -386,6 +404,7 @@ async fn main() -> Result<()> {
     tokio::spawn(async move {
         loop {
             tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+            saver.expire();
             let _ = saver.vault.lock().unwrap().save();
         }
     });
