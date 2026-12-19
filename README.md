@@ -1,14 +1,14 @@
 # TeleSimple
 
-**An unofficial, native Windows Telegram client built on TDLib.** Calm, premium design; real
-Telegram underneath. TeleSimple is not made or endorsed by Telegram.
+**An unofficial desktop messenger for Windows and macOS, built on TDLib, whatsapp-rust and signal-cli.**
+TeleSimple is not made or endorsed by Telegram, WhatsApp or Signal.
 
-- Native WPF / .NET 10 application — no Electron, no WebView, no Telegram Web.
+- Native WPF / .NET 10 on Windows; native SwiftUI/AppKit with a Rust backend on macOS. No Electron or Telegram Web.
 - Telegram protocol handled by **TDLib 1.8.69** (Telegram's official client library).
-- Encrypted local database (key protected by Windows DPAPI), no telemetry. GitHub is contacted only to download the emoji font.
+- Encrypted local message cache; keys protected by DPAPI on Windows and Keychain on macOS. No telemetry. Optional runtimes are downloaded from their publishers with checksum validation.
 - Light / dark / system themes, six accent colours, compact density, adjustable message size.
 - **Telegram voice and video calls** — TDLib handles call signalling and key exchange; media runs on
-  [NTgCalls](https://github.com/pytgcalls/ntgcalls) (WebRTC/tgcalls), loaded as `ntgcalls.dll`.
+  [NTgCalls](https://github.com/pytgcalls/ntgcalls) (WebRTC/tgcalls), using native NTgCalls libraries on each platform.
 - **WhatsApp accounts too (unofficial, use at your own risk)** — link WhatsApp as a companion device
   through [whatsapp-rust](https://github.com/oxidezap/whatsapp-rust) and switch between Telegram and
   WhatsApp accounts like in a unified messenger. Each account keeps its own chats; there is no merged inbox.
@@ -16,12 +16,12 @@ Telegram underneath. TeleSimple is not made or endorsed by Telegram.
   [signal-cli](https://github.com/AsamK/signal-cli), with the same WhatsApp-style chat UI. signal-cli and a Java
   runtime are downloaded on first use (about 185 MB) and kept up to date; nothing extra ships in the installer.
 
-> Status: **beta (0.9.0-beta.8)**. See [FEATURES.md](FEATURES.md) for exactly what is implemented
+> Status: **beta (Windows 0.9.0-beta.10; native macOS 0.10.0-beta.1)**. See [FEATURES.md](FEATURES.md) for exactly what is implemented
 > and verified, and [ROADMAP.md](ROADMAP.md) for known gaps.
 
 ## Install
 
-1. Run `TeleSimple-0.9.0-beta.1-win-x64-setup.exe` (per-user install, no administrator rights, Windows 10 1809+ / Windows 11, x64).
+1. Run `TeleSimple-0.9.0-beta.10-win-x64-setup.exe` (per-user install, no administrator rights, Windows 10 1809+ / Windows 11, x64).
 2. On first launch TeleSimple asks for **your own Telegram API credentials**:
    - Open <https://my.telegram.org> → *API development tools* → create an app (any name, platform *Desktop*).
    - Paste `api_id` and `api_hash`. They are stored DPAPI-encrypted for your Windows user only.
@@ -37,10 +37,11 @@ data (`%LOCALAPPDATA%\TeleSimple`: session, cache, settings, logs). Your Telegra
 
 ## Continuous integration
 
-- **macOS arm64** (`.github/workflows/macos-arm64.yml`, on every push to `main` and on pull requests): builds the
-  WhatsApp bridge as a native Apple-silicon binary and builds and tests `TeleSimple.Core` against the real TDLib
-  for macOS arm64. The artifact `telesimple-macos-arm64` contains the bridge, the PDF helper and the core library.
-  The desktop app is WPF, which only exists on Windows, so there is no macOS app build.
+- **macOS Rust + Swift DMG** (`.github/workflows/macos-arm64.yml`): builds/tests the native Swift frontend,
+  Rust service and WhatsApp bridge; bundles TDLib, NTgCalls and LGPL media tools; signs/verifies the app and
+  DMG, tests packaged IPC/codecs, and renders offline light/dark conversation fixtures. Download the
+  `TeleSimple-macos-arm64` artifact from a successful run. See [Mac installation](docs/MACOS.md) and
+  [implementation coverage and account testing](docs/MACOS-PARITY.md).
 - **Windows** (`.github/workflows/windows.yml`, run manually): tests, bridge, and a self-contained `win-x64` zip.
 
 ## Licence
@@ -101,6 +102,8 @@ Developer environment variables:
 src/TeleSimple.Core   TDLib session, auth state machine, update cache, services, storage (no UI)
                       WhatsApp/: WaSession (WhatsApp behind the same session API), local store, formatting
 native/wa-bridge      Rust bridge around whatsapp-rust, JSON lines over stdio (telesimple-wa.exe)
+macos/               Native SwiftUI/AppKit macOS frontend (Telegram, WhatsApp, Signal)
+native/desktop-engine Rust TDLib/WhatsApp/Signal service, encrypted state and call-media bridge
 src/TeleSimple.App    WPF app: design system, views, view-models, Windows integration
 tests/                xUnit tests (run against the real tdjson.dll)
 build/                publish script, Inno Setup script, icon generator
@@ -128,7 +131,7 @@ TeleSimple tries never to look unusual to either service:
   API ID would break Telegram's API terms, so TeleSimple doesn't). Calls use the same createCall/acceptCall/
   discardCall flow, protocol layers and tgcalls library versions as official apps; call ratings are sent
   when Telegram asks for them.
-- **WhatsApp:** the linked device registers as **Chrome on Windows**; the WebSocket and HTTP requests carry
+- **WhatsApp:** the linked device registers as **Chrome on Windows** on Windows and **Chrome on Mac OS** on macOS; the WebSocket and HTTP requests carry
   Chrome's User-Agent and headers and the `web.whatsapp.com` origin. Read receipts follow the account's
   privacy setting (as WhatsApp Web sends them), and marking read/unread, deleting and clearing chats and
   "delete for me" are synced as app-state mutations with message ranges, the way WhatsApp Web does it.

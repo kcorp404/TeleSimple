@@ -41,6 +41,7 @@ public sealed class WaMessage
     public long EditTs { get; set; }
     public bool Revoked { get; set; }
     public Dictionary<string, string>? Reactions { get; set; } // sender JID ("me" for self) → emoji
+    public Dictionary<string, long>? ReactionTimestamps { get; set; } // sender → last mutation ms (including removals)
     public string? LocalPath { get; set; }
     public WaSendStatus Status { get; set; }
     public string? Error { get; set; }
@@ -73,6 +74,7 @@ public sealed class WaChat
     public bool MarkedUnread { get; set; }
     public long PinnedTs { get; set; }
     public long MuteEnd { get; set; }             // unix ms; -1 = forever
+    public long MuteUpdatedAt { get; set; }       // authoritative app-state timestamp; history must not overwrite it
     public bool Archived { get; set; }
     public bool ReadOnly { get; set; }
     public string Description { get; set; } = "";
@@ -117,7 +119,7 @@ public sealed class WaProfile
 /// sealed the next time a chat is compacted. Only a bounded number of chats' messages stay in
 /// memory; the rest are read from disk when needed.
 /// </summary>
-public sealed class WaStore
+public sealed class WaStore : IDisposable
 {
     public const int MaxCachedChats = 24;
     private const string SealPrefix = "E1:";
@@ -433,6 +435,23 @@ public sealed class WaStore
                 Log.Warn("wa", "Could not read local chat history", ex);
             }
         }
+        // Older builds could persist both a pending local image and its device echo.
+        // Repair by WhatsApp id, preserving the local file and reaction state.
+        var repaired = false;
+        foreach (var group in cm.ById.Values.Where(m => m.WaId.Length > 0).GroupBy(m => m.WaId).Where(g => g.Count() > 1).ToArray())
+        {
+            var keep = group.OrderByDescending(m => m.LocalPath != null).ThenBy(m => m.Id).First();
+            foreach (var duplicate in group.Where(m => m.Id != keep.Id))
+            {
+                MergeMessageState(keep, duplicate);
+                cm.ById.Remove(duplicate.Id);
+            }
+            if (_chats.TryGetValue(jid, out var chat) && chat.Last?.WaId == keep.WaId) chat.Last = keep;
+            repaired = true;
+        }
+        cm.ByWaId.Clear();
+        foreach (var m in cm.ById.Values) if (m.WaId.Length > 0) cm.ByWaId[m.WaId] = m;
+        if (repaired) { Compact(jid, cm); MarkChatsDirty(); }
         return cm;
     }
 
@@ -505,6 +524,51 @@ public sealed class WaStore
         }
     }
 
+    /// <summary>Assigns the acknowledged WhatsApp id, folding an early device echo into the local send.</summary>
+    public long[] CompleteSend(string jid, WaMessage m, string waId)
+    {
+        if (waId.Length == 0) throw new InvalidDataException("WhatsApp returned an empty message id.");
+        lock (_gate)
+        {
+            var cm = Messages(jid);
+            var duplicates = cm.ById.Values.Where(x => x.Id != m.Id && x.WaId == waId).ToArray();
+            foreach (var echo in duplicates)
+            {
+                MergeMessageState(m, echo);
+                cm.ById.Remove(echo.Id);
+                Append(jid, cm, new WaMessage { Id = echo.Id, Kind = "deleted" });
+            }
+            if (m.WaId.Length > 0 && m.WaId != waId) cm.ByWaId.Remove(m.WaId);
+            m.WaId = waId;
+            m.Status = WaSendStatus.Sent;
+            m.Error = null;
+            Update(jid, m);
+            if (_chats.TryGetValue(jid, out var c) && (c.Last?.WaId == waId || c.Last?.Id == m.Id))
+            {
+                c.Last = m;
+                MarkChatsDirty();
+            }
+            return duplicates.Select(x => x.Id).ToArray();
+        }
+    }
+
+    private static void MergeMessageState(WaMessage target, WaMessage source)
+    {
+        target.LocalPath ??= source.LocalPath;
+        target.Blob ??= source.Blob;
+        target.Thumb ??= source.Thumb;
+        foreach (var who in (source.Reactions?.Keys ?? Enumerable.Empty<string>()).Concat(source.ReactionTimestamps?.Keys ?? Enumerable.Empty<string>()).Distinct())
+        {
+            var timestamp = source.ReactionTimestamps?.GetValueOrDefault(who) ?? 0;
+            if (timestamp < (target.ReactionTimestamps?.GetValueOrDefault(who) ?? 0)) continue;
+            target.ReactionTimestamps ??= new(StringComparer.Ordinal);
+            target.ReactionTimestamps[who] = timestamp;
+            target.Reactions ??= new(StringComparer.Ordinal);
+            if (source.Reactions?.TryGetValue(who, out var emoji) == true) target.Reactions[who] = emoji;
+            else target.Reactions.Remove(who);
+        }
+    }
+
     public bool Delete(string jid, long id)
     {
         lock (_gate)
@@ -557,7 +621,12 @@ public sealed class WaStore
             var oldIds = source.ById.Keys.ToArray();
             foreach (var m in source.ById.Values.ToList())
             {
-                if (m.WaId.Length > 0 && dest.ByWaId.ContainsKey(m.WaId)) continue;
+                if (m.WaId.Length > 0 && dest.ByWaId.TryGetValue(m.WaId, out var existing))
+                {
+                    MergeMessageState(existing, m);
+                    Append(toJid, dest, existing);
+                    continue;
+                }
                 m.Id = AllocateId(dest, m.Ts);
                 dest.ById[m.Id] = m;
                 if (m.WaId.Length > 0) dest.ByWaId[m.WaId] = m;
@@ -567,7 +636,11 @@ public sealed class WaStore
             target.Unread += from.Unread;
             target.MarkedUnread |= from.MarkedUnread;
             target.PinnedTs = Math.Max(target.PinnedTs, from.PinnedTs);
-            if (target.MuteEnd == 0) target.MuteEnd = from.MuteEnd;
+            if (from.MuteUpdatedAt > target.MuteUpdatedAt || (target.MuteUpdatedAt == 0 && target.MuteEnd == 0))
+            {
+                target.MuteEnd = from.MuteEnd;
+                target.MuteUpdatedAt = from.MuteUpdatedAt;
+            }
             target.LastTs = Math.Max(target.LastTs, from.LastTs);
             if (target.Draft.Length == 0) target.Draft = from.Draft;
             if (target.Ephemeral == 0) target.Ephemeral = from.Ephemeral;

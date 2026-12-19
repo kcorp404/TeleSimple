@@ -11,11 +11,11 @@ name = "telesimple-wa"
 path = "src/main.rs"
 
 [dependencies]
-whatsapp-rust = { version = "0.7", default-features = false, features = ["sqlite-storage", "tokio-transport", "tokio-runtime", "ureq-client", "tokio-native", "signal"] }
-wacore = { version = "0.7", default-features = false }
-waproto = "0.7"
-whatsapp-rust-tokio-transport = "0.7"
-whatsapp-rust-ureq-http-client = "0.7"
+whatsapp-rust = { version = "=0.8.0", default-features = false, features = ["sqlite-storage", "sqlite-storage-bundled", "tokio-transport", "tokio-runtime", "ureq-client", "tokio-native", "signal"] }
+wacore = { version = "=0.8.0", default-features = false }
+waproto = "=0.8.0"
+whatsapp-rust-tokio-transport = "=0.8.0"
+whatsapp-rust-ureq-http-client = "=0.8.0"
 ureq = "3.5"
 tokio-websockets = { version = "0.13.3", features = ["client", "rustls-bring-your-own-connector", "rand", "ring"] }
 http = "1"

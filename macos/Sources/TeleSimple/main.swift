@@ -1,0 +1,3 @@
+import TeleSimpleKit
+
+TeleSimpleApplication.main()

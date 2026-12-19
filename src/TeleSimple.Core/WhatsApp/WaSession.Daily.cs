@@ -223,11 +223,16 @@ public sealed partial class WaSession
         pn = NormalizeJid(pn);
         if (lid.Length == 0 || pn.Length == 0 || lid == pn) return;
         _store.SetAlias(lid, pn);
-        if (_store.GetChat(lid) is not { } old) return;
+        if (_store.GetChat(lid) is not { } old)
+        {
+            ReconcilePendingReactions(lid, pn);
+            return;
+        }
         var oldChatId = ChatIdOf(lid);
         var list = ListOf(old);
         var existed = _store.GetChat(pn) != null;
         var moved = _store.Merge(lid, pn);
+        ReconcilePendingReactions(lid, pn);
         Publish(new TdApi.Update.UpdateChatPosition { ChatId = oldChatId, Position = new TdApi.ChatPosition { List = list, Order = 0 } });
         if (moved.Length > 0) Publish(new TdApi.Update.UpdateDeleteMessages { ChatId = oldChatId, MessageIds = moved, IsPermanent = true, FromCache = false });
         if (_store.GetChat(pn) is { } merged)
@@ -238,9 +243,12 @@ public sealed partial class WaSession
                 PublishLastMessage(merged);
                 PublishReadInbox(merged);
                 PublishPositions(merged);
+                Publish(new TdApi.Update.UpdateChatNotificationSettings { ChatId = ChatIdFor(pn), NotificationSettings = NotificationSettingsOf(merged) });
             }
         }
         RefreshUser(pn);
+        foreach (var message in _store.All(pn).Where(m => m.Reactions != null))
+            Publish(new TdApi.Update.UpdateMessageInteractionInfo { ChatId = ChatIdFor(pn), MessageId = message.Id, InteractionInfo = InteractionOf(message) });
         PublishUnreadCountsSoon();
         Log.Info("wa", "Merged a chat that WhatsApp addressed by its private id");
     }
