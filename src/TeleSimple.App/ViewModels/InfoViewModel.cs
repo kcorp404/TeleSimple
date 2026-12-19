@@ -287,7 +287,22 @@ public sealed partial class InfoViewModel : ObservableObject, IDisposable
         return null;
     }
 
-    [RelayCommand] private async Task OpenShared(SharedItem? item) { if (item != null) await _shell.OpenChatAsync(ChatId, item.MessageId); }
+    [RelayCommand]
+    private async Task OpenShared(SharedItem? item)
+    {
+        if (item == null) return;
+        if (_shell.ActiveChat is { } chat && chat.ChatId == ChatId && (item.Media != null || item.Document != null))
+        {
+            var message = await _session.TryGetMessageAsync(ChatId, item.MessageId);
+            if (message != null && Views.PreviewItem.From(message) != null)
+            {
+                Views.MediaViewer.Open(chat, message);
+                return;
+            }
+        }
+        if (item.Document != null) item.Document.File.OpenOrDownload();
+        else await _shell.OpenChatAsync(ChatId, item.MessageId);
+    }
 
     [RelayCommand]
     private async Task OpenMember(MemberItem? m)

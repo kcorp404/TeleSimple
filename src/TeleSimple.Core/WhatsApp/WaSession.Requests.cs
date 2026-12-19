@@ -447,7 +447,18 @@ public sealed partial class WaSession
                 var jid = RequireJid(s.ChatId);
                 var q = (s.Query ?? "").Trim();
                 var all = _store.All(jid).Where(m => FilterMatches(m, s.Filter) && (q.Length == 0 || Matches(m, q))).ToList();
-                var older = all.Where(m => s.FromMessageId == 0 || m.Id < s.FromMessageId).Reverse().Take(Math.Max(1, s.Limit)).ToList();
+                // Offset zero pages strictly backwards. Negative offsets include the
+                // anchor and newer matches so viewers can browse in both directions.
+                var end = all.Count;
+                if (s.FromMessageId != 0)
+                {
+                    var anchor = all.FindIndex(m => m.Id >= s.FromMessageId);
+                    if (anchor >= 0)
+                        end = s.Offset < 0
+                            ? (int)Math.Min(all.Count, (long)anchor + (all[anchor].Id == s.FromMessageId ? 1 : 0) - s.Offset)
+                            : anchor;
+                }
+                var older = all.Take(end).TakeLast(Math.Max(1, s.Limit)).Reverse().ToList();
                 return new TdApi.FoundChatMessages
                 {
                     TotalCount = all.Count,
@@ -542,6 +553,7 @@ public sealed partial class WaSession
         TdApi.SearchMessagesFilter.SearchMessagesFilterDocument => m.Kind == "document",
         TdApi.SearchMessagesFilter.SearchMessagesFilterAudio => m.Kind == "audio",
         TdApi.SearchMessagesFilter.SearchMessagesFilterVoiceNote => m.Kind == "voice",
+        TdApi.SearchMessagesFilter.SearchMessagesFilterVideoNote => m.Kind == "video_note",
         TdApi.SearchMessagesFilter.SearchMessagesFilterAnimation => m.Kind == "gif",
         TdApi.SearchMessagesFilter.SearchMessagesFilterUrl => m.Kind == "text" && (m.Link != null || m.Text.Contains("http", StringComparison.OrdinalIgnoreCase) || m.Text.Contains("www.", StringComparison.OrdinalIgnoreCase)),
         _ => false,

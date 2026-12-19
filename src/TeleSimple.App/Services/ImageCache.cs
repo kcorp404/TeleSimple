@@ -13,6 +13,8 @@ namespace TeleSimple.Services;
 public static class ImageCache
 {
     private const int Capacity = 400;
+    private const long PixelBudget = 48_000_000;
+    private static long _cachedPixels;
     private static readonly LinkedList<(string Key, ImageSource Image)> Lru = new();
     private static readonly Dictionary<string, LinkedListNode<(string Key, ImageSource Image)>> Map = new();
     private static readonly SemaphoreSlim DecodeGate = new(Math.Max(2, Environment.ProcessorCount / 2));
@@ -94,19 +96,26 @@ public static class ImageCache
 
     public static void Clear()
     {
-        lock (Gate) { Lru.Clear(); Map.Clear(); }
+        lock (Gate) { Lru.Clear(); Map.Clear(); _cachedPixels = 0; }
     }
 
     private static void Put(string key, ImageSource image)
     {
         lock (Gate)
         {
-            if (Map.TryGetValue(key, out var existing)) Lru.Remove(existing);
+            static long Pixels(ImageSource source) => source is BitmapSource bmp ? (long)bmp.PixelWidth * bmp.PixelHeight : 0;
+            if (Map.TryGetValue(key, out var existing))
+            {
+                _cachedPixels -= Pixels(existing.Value.Image);
+                Lru.Remove(existing);
+            }
+            _cachedPixels += Pixels(image);
             var node = Lru.AddFirst((key, image));
             Map[key] = node;
-            while (Lru.Count > Capacity)
+            while (Lru.Count > Capacity || _cachedPixels > PixelBudget)
             {
                 var last = Lru.Last!;
+                _cachedPixels -= Pixels(last.Value.Image);
                 Lru.RemoveLast();
                 Map.Remove(last.Value.Key);
             }

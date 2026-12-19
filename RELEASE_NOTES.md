@@ -1,3 +1,10 @@
+# TeleSimple Windows 0.9.0-beta.11
+
+- Photos, videos, animations, round videos and PDFs open in the same resizable viewer. F11 switches to full screen. Escape returns to the window, then closes it.
+- Use the arrows or thumbnails to move between attachments. Show in chat returns to the original message. WhatsApp now finds nearby attachments in both directions.
+- PDFs open with the entire page visible. Page Up and Page Down move through the document. Fit width enlarges text for reading.
+- Captions sit below the picture. Voice messages and music still play in chat, with a separate audio gallery available from Preview.
+
 # TeleSimple Windows 0.9.0-beta.10 and macOS 0.10.0-beta.1
 
 - WhatsApp reactions now follow a contact from their private ID to their phone number even when

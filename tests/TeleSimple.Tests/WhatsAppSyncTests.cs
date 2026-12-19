@@ -59,6 +59,38 @@ public sealed class WhatsAppSyncTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Gallery_search_includes_anchor_and_newer_items_without_repeating_older_pages()
+    {
+        History([Photo("one"), Photo("two"), Photo("three"), Photo("four"), Photo("five")]);
+        var ids = (await _session.GetHistoryAsync(ChatId, 0, 0, 10)).Select(m => m.Id).Order().ToArray();
+        async Task<long[]> Page(long from, int offset) =>
+            (await _session.SendAsync(new TdApi.SearchChatMessages
+            {
+                ChatId = ChatId, FromMessageId = from, Offset = offset, Limit = 3,
+                Filter = new TdApi.SearchMessagesFilter.SearchMessagesFilterPhotoAndVideo()
+            })).Messages.Select(m => m.Id).ToArray();
+        Assert.Equal([ids[3], ids[2], ids[1]], await Page(ids[2], -1));
+        Assert.Equal([ids[1], ids[0]], await Page(ids[0], -1));
+        Assert.Equal([ids[4], ids[3], ids[2]], await Page(ids[4], -1));
+        Assert.Equal([ids[1], ids[0]], await Page(ids[2], 0));
+    }
+
+    [Fact]
+    public async Task Gallery_search_around_a_document_returns_photos_on_both_sides()
+    {
+        History([Photo("one"), new { id = "pdf", kind = "document", ts = 1800000001L },
+            new { id = "later", kind = "image", ts = 1800000002L },
+            new { id = "latest", kind = "image", ts = 1800000003L }]);
+        var ids = (await _session.GetHistoryAsync(ChatId, 0, 0, 10)).Select(m => m.Id).Order().ToArray();
+        var found = await _session.SendAsync(new TdApi.SearchChatMessages
+        {
+            ChatId = ChatId, FromMessageId = ids[1], Offset = -1, Limit = 2,
+            Filter = new TdApi.SearchMessagesFilter.SearchMessagesFilterPhotoAndVideo()
+        });
+        Assert.Equal([ids[2], ids[0]], found.Messages.Select(m => m.Id).ToArray());
+    }
+
+    [Fact]
     public void Timed_mute_expiry_refreshes_the_cache()
     {
         var until = DateTimeOffset.UtcNow.AddHours(8).ToUnixTimeMilliseconds();

@@ -147,7 +147,6 @@ public sealed partial class MediaModel : ObservableObject
     [ObservableProperty] private bool _isBlurred = true;
     [ObservableProperty] private double _displayWidth = 320;
     [ObservableProperty] private double _displayHeight = 240;
-    [ObservableProperty] private bool _isPlaying;
     [ObservableProperty] private bool _spoilerRevealed;
     [ObservableProperty] private bool _imageFailed;
     [ObservableProperty] private string? _lottiePath;

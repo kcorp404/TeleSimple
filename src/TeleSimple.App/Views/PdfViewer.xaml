@@ -1,44 +1,23 @@
-<Window x:Class="TeleSimple.Views.PdfViewer"
+<UserControl x:Class="TeleSimple.Views.PdfViewer"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:v="clr-namespace:TeleSimple.Views"
-        Width="900" Height="900" MinWidth="420" MinHeight="360"
-        WindowStartupLocation="CenterOwner" Background="{DynamicResource Bg.App}"
-        Foreground="{DynamicResource Text.Primary}" FontFamily="{StaticResource UiFont}"
-        UseLayoutRounding="True" ShowInTaskbar="True">
+        PreviewMouseWheel="OnWheel" UseLayoutRounding="True">
     <Grid>
         <Grid.RowDefinitions>
+            <RowDefinition />
             <RowDefinition Height="Auto" />
-            <RowDefinition Height="*" />
         </Grid.RowDefinitions>
-
-        <!-- Toolbar -->
-        <Border Background="{DynamicResource Bg.Surface}" BorderBrush="{DynamicResource Border.Subtle}" BorderThickness="0,0,0,1" Padding="14,8">
-            <Grid>
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="Auto" />
-                    <ColumnDefinition Width="Auto" />
-                </Grid.ColumnDefinitions>
-                <StackPanel VerticalAlignment="Center">
-                    <TextBlock x:Name="TitleText" Style="{StaticResource Text.Base}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
-                    <TextBlock x:Name="PageText" Style="{StaticResource Text.Caption}" />
-                </StackPanel>
-                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0">
-                    <Button Style="{StaticResource Btn.Icon}" Content="&#xE71F;" ToolTip="Zoom out (Ctrl+−)" Click="ZoomOut_Click" AutomationProperties.Name="Zoom out" />
-                    <TextBlock x:Name="ZoomText" Width="52" TextAlignment="Center" VerticalAlignment="Center" Style="{StaticResource Text.Caption}" />
-                    <Button Style="{StaticResource Btn.Icon}" Content="&#xE8A3;" ToolTip="Zoom in (Ctrl+=)" Click="ZoomIn_Click" AutomationProperties.Name="Zoom in" />
-                    <Button Style="{StaticResource Btn.Icon}" Content="&#xE9A6;" ToolTip="Fit width (Ctrl+0)" Click="Fit_Click" AutomationProperties.Name="Fit width" Margin="4,0,0,0" />
-                </StackPanel>
-                <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
-                    <Button Style="{StaticResource Btn.Icon}" Content="&#xE74E;" ToolTip="Save as…" Click="Save_Click" AutomationProperties.Name="Save as" />
-                    <Button Style="{StaticResource Btn.Icon}" Content="&#xE8A7;" ToolTip="Open in your PDF app" Click="External_Click" AutomationProperties.Name="Open externally" />
-                </StackPanel>
-            </Grid>
-        </Border>
-
+        <StackPanel Grid.Row="1" Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,4">
+            <Button x:Name="Previous" Style="{DynamicResource ViewerButton}" Content="&#xE70E;" Click="Previous_Click" ToolTip="Previous page (Page Up)" />
+            <TextBlock x:Name="PageText" Foreground="White" MinWidth="106" TextAlignment="Center" VerticalAlignment="Center" />
+            <Button x:Name="Next" Style="{DynamicResource ViewerButton}" Content="&#xE70D;" Click="Next_Click" ToolTip="Next page (Page Down)" />
+            <Border Width="1" Margin="12,8" Background="#46505D"/>
+            <Button x:Name="Fit" Style="{DynamicResource ViewerButton}" FontFamily="{StaticResource UiFont}" Width="92" FontSize="13"
+                    Content="Fit width" ToolTip="Switch page fit" Click="Fit_Click"/>
+        </StackPanel>
         <!-- Pages (virtualized; each page is rendered when it scrolls into view) -->
-        <ListBox x:Name="PageList" Grid.Row="1" Background="{DynamicResource Bg.Chat}" BorderThickness="0" Padding="0,12"
+        <ListBox x:Name="PageList" Grid.Row="0" Background="Transparent" BorderThickness="0" Padding="0,12"
                  HorizontalContentAlignment="Center" Focusable="True"
                  ScrollViewer.HorizontalScrollBarVisibility="Auto" ScrollViewer.CanContentScroll="True"
                  VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
@@ -58,7 +37,7 @@
             <ListBox.ItemTemplate>
                 <DataTemplate DataType="{x:Type v:PdfPageModel}">
                     <Border Width="{Binding DisplayWidth}" Height="{Binding DisplayHeight}" Margin="0,0,0,14" Background="White"
-                            Loaded="Page_Loaded" Unloaded="Page_Unloaded">
+                            DataContextChanged="PageChanged" Loaded="Page_Loaded" Unloaded="Page_Unloaded">
                         <Border.Effect>
                             <DropShadowEffect BlurRadius="12" ShadowDepth="1" Direction="270" Opacity="0.18" />
                         </Border.Effect>
@@ -73,7 +52,7 @@
             </ListBox.ItemTemplate>
         </ListBox>
 
-        <TextBlock x:Name="ErrorText" Grid.Row="1" HorizontalAlignment="Center" VerticalAlignment="Center" Style="{StaticResource Text.Muted}"
+        <TextBlock x:Name="ErrorText" Grid.Row="0" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="#CCD4DF"
                    TextWrapping="Wrap" MaxWidth="420" TextAlignment="Center" Visibility="Collapsed" />
     </Grid>
-</Window>
+</UserControl>

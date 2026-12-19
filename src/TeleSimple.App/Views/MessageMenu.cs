@@ -74,6 +74,16 @@ public static class MessageMenu
             catch (TdRequestException) { /* reactions unavailable in this chat */ }
         }
 
+        var target = source is FrameworkElement element ? element.DataContext : null;
+        var selectedId = target switch
+        {
+            MediaModel media => media.MessageId,
+            DocumentModel document => document.File.MessageId,
+            _ => m.Id
+        };
+        var attachment = m.Messages.FirstOrDefault(x => x.Id == selectedId) ?? m.Message;
+        if (PreviewItem.From(attachment) is { } preview)
+            menu.Items.Add(ShellView.Item("Preview", preview.Icon, () => MediaViewer.Open(chat, attachment)));
         if (m.IsScheduled)
         {
             menu.Items.Add(ShellView.Item("Send now", Glyph.Send, () => MainViewModel.Try(() => session.SendScheduledNowAsync(m.ChatId, m.Id))));
@@ -82,10 +92,11 @@ public static class MessageMenu
             menu.Items.Add(ShellView.Item("Reply", Glyph.Reply, () => chat.Composer.StartReply(m)));
         if (props.CanBeEdited && m.Kind is not (MessageKind.Sticker or MessageKind.Poll or MessageKind.Dice))
             menu.Items.Add(ShellView.Item("Edit", Glyph.Edit, () => chat.Composer.StartEdit(m)));
-        var text = m.PlainText();
         if (!protectedContent && m.Text?.Text is { Length: > 0 })
+        {
             menu.Items.Add(ShellView.Item("Copy Text", Glyph.Copy, () => { Clipboard.SetText(m.Text!.Text); MainViewModel.Notify("Text copied"); }));
             menu.Items.Add(ShellView.Item("Select Text…", Glyph.Select, () => Dialogs.SelectText(m.SenderName, m.Text!.Text)));
+        }
         if (props.CanGetLink)
             menu.Items.Add(ShellView.Item("Copy Message Link", Glyph.Link, async () =>
             {
@@ -101,7 +112,12 @@ public static class MessageMenu
             menu.Items.Add(ShellView.Item("Translate", Glyph.Translate, () => TranslateAsync(chat, m)));
 
         // File actions
-        var transfer = m.Document?.File ?? m.Media?.Main;
+        var transfer = target switch
+        {
+            MediaModel media => media.Main,
+            DocumentModel document => document.File,
+            _ => m.Document?.File ?? m.Media?.Main
+        };
         if (transfer != null && !protectedContent)
         {
             menu.Items.Add(new Separator());
@@ -109,7 +125,7 @@ public static class MessageMenu
             if (transfer.IsDownloaded)
             {
                 menu.Items.Add(ShellView.Item("Show in Folder", Glyph.Folder, () => transfer.ShowInFolder()));
-                if (m.Kind == MessageKind.Photo)
+                if (attachment.Content is TdApi.MessageContent.MessagePhoto)
                     menu.Items.Add(ShellView.Item("Copy Image", Glyph.Image, () => CopyImage(transfer.LocalPath!)));
             }
             if (m.Kind == MessageKind.Animation && m.Media?.Main != null && !session.IsLinkedDevice)
@@ -128,7 +144,6 @@ public static class MessageMenu
         }
         // Trim a trailing separator.
         while (menu.Items.Count > 0 && menu.Items[^1] is Separator) menu.Items.RemoveAt(menu.Items.Count - 1);
-        _ = text;
         return menu;
     }
 

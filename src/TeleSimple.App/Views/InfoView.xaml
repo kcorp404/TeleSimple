@@ -172,7 +172,7 @@
                                 </Button>
                                 <!-- file -->
                                 <Button Style="{StaticResource Btn.Base}" Width="286" HorizontalContentAlignment="Stretch" Padding="4,4" Visibility="{Binding Document, Converter={StaticResource Vis}}"
-                                        Command="{Binding Document.File.OpenOrDownloadCommand}">
+                                        Command="{Binding DataContext.OpenSharedCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}">
                                     <ContentPresenter Content="{Binding Document}" ContentTemplate="{StaticResource InfoDoc}" />
                                 </Button>
                                 <!-- link / other -->

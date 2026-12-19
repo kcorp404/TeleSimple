@@ -1,5 +1,3 @@
-using System.Collections.ObjectModel;
-using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -7,7 +5,6 @@ using System.Windows.Media;
 using System.Windows.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using TeleSimple.Services;
-using TeleSimple.ViewModels;
 
 namespace TeleSimple.Views;
 
@@ -29,39 +26,24 @@ public sealed partial class PdfPageModel : ObservableObject
 /// TeleSimple's PDF viewer. Pages are drawn by Carmine's renderer (telesimple-pdf.exe) at the
 /// width they're shown, as they scroll into view, and drawn again sharper after zooming.
 /// </summary>
-public partial class PdfViewer : Window
+public partial class PdfViewer : System.Windows.Controls.UserControl
 {
-    private static readonly double[] ZoomSteps = [0.5, 0.67, 0.8, 1.0, 1.25, 1.5, 2.0, 3.0];
     private readonly string _path;
-    private readonly FileTransfer? _transfer;
-    private readonly ObservableCollection<PdfPageModel> _pages = [];
-    private readonly DispatcherTimer _rerender = new() { Interval = TimeSpan.FromMilliseconds(220) };
-    private double _zoom = 1.0; // 1 = fit width
+    private readonly List<PdfPageModel> _pages = [];
+    private readonly DispatcherTimer _rerender = new() { Interval = TimeSpan.FromMilliseconds(180) };
+    private bool _fitWidth;
     private bool _closed;
+    private int _current;
+    public double Zoom { get; private set; } = 1;
 
-    private PdfViewer(string path, string name, FileTransfer? transfer)
+    public PdfViewer(string path)
     {
         InitializeComponent();
         _path = path;
-        _transfer = transfer;
-        Title = name;
-        TitleText.Text = name;
-        Owner = Application.Current.MainWindow;
-        PageList.ItemsSource = _pages;
         _rerender.Tick += (_, _) => { _rerender.Stop(); RenderVisible(); };
         SizeChanged += (_, _) => Relayout();
-        PreviewKeyDown += OnKey;
-        PreviewMouseWheel += OnWheel;
-        Closed += (_, _) => _closed = true;
+        Unloaded += (_, _) => { _closed = true; _rerender.Stop(); };
         Loaded += async (_, _) => await LoadAsync();
-    }
-
-    public static void Open(string path, string name, FileTransfer? transfer = null)
-    {
-        if (!File.Exists(path)) { MainViewModel.Notify("The PDF isn't on this PC anymore.", isError: true); return; }
-        var w = new PdfViewer(path, name, transfer);
-        w.Show();
-        w.Activate();
     }
 
     private async Task LoadAsync()
@@ -69,31 +51,34 @@ public partial class PdfViewer : Window
         PageText.Text = "Opening…";
         var info = await PdfPreview.OpenAsync(_path);
         if (_closed) return;
-        if (info == null)
+        if (info == null || info.Pages.Count == 0)
         {
-            ErrorText.Text = "This PDF can't be shown here (it may be protected or damaged). Use “Open in your PDF app”.";
+            ErrorText.Text = "This PDF may be protected or damaged. Use More → Open in default app.";
             ErrorText.Visibility = Visibility.Visible;
             PageText.Text = "";
+            Previous.IsEnabled = Next.IsEnabled = Fit.IsEnabled = false;
             return;
         }
-        foreach (var (pw, ph, i) in info.Pages.Select((p, i) => (p.Width, p.Height, i)))
-            _pages.Add(new PdfPageModel { Index = i, Aspect = ph / Math.Max(1, pw) });
+        foreach (var (pw, ph) in info.Pages)
+            _pages.Add(new PdfPageModel { Index = _pages.Count, Aspect = ph / Math.Max(1, pw) });
         Relayout();
+        PageList.ItemsSource = _pages;
         UpdatePageText();
-        PageList.Focus();
     }
-
-    private double FitWidth => Math.Max(200, PageList.ActualWidth - 56);
 
     private void Relayout()
     {
-        var width = Math.Round(FitWidth * _zoom);
+        if (_pages.Count == 0 || PageList.ActualHeight <= 0) return;
+        var width = Math.Max(100, PageList.ActualWidth - 40);
+        var height = Math.Max(100, PageList.ActualHeight - 30);
+        var page = _current;
         foreach (var p in _pages)
         {
-            p.DisplayWidth = width;
-            p.DisplayHeight = Math.Round(width * p.Aspect);
+            var fit = _fitWidth ? width : Math.Min(width, height / p.Aspect);
+            p.DisplayWidth = Math.Round(fit * Zoom);
+            p.DisplayHeight = Math.Round(p.DisplayWidth * p.Aspect);
         }
-        ZoomText.Text = $"{Math.Round(_zoom * 100)}%";
+        GoTo(page);
         _rerender.Stop();
         _rerender.Start();
     }
@@ -102,7 +87,7 @@ public partial class PdfViewer : Window
     {
         var dpi = VisualTreeHelper.GetDpi(this).DpiScaleX;
         // Round up to 64 px steps so small resizes reuse cached renders.
-        return (int)Math.Min(4096, Math.Ceiling(p.DisplayWidth * dpi / 64.0) * 64);
+        return (int)Math.Min(4096, Math.Ceiling(p.DisplayWidth * dpi * 1.5 / 64.0) * 64);
     }
 
     private void RenderVisible()
@@ -114,17 +99,32 @@ public partial class PdfViewer : Window
     {
         var px = PixelWidthFor(p);
         if (p.RenderedWidth == px || p.IsLoading) return;
-        p.IsLoading = p.Image == null;
+        p.IsLoading = true;
         var png = await PdfPreview.RenderAsync(_path, p.Index, px);
         if (_closed) return;
         p.IsLoading = false;
         if (png == null) { p.Error ??= "This page couldn't be drawn."; return; }
         var image = await ImageCache.LoadAsync(png, px);
-        if (image == null || _closed) return;
+        if (_closed || !p.IsRealized) return;
+        if (image == null) { p.Error = "Page unavailable"; return; }
+        p.Error = null;
         p.Image = image;
         p.RenderedWidth = px;
         // Zoomed again while this page was drawing: draw it once more at the new size.
         if (p.IsRealized && PixelWidthFor(p) != px) _ = RenderAsync(p);
+    }
+
+    private void PageChanged(object sender, DependencyPropertyChangedEventArgs e)
+    {
+        if (e.OldValue is PdfPageModel old) Release(old);
+        if (sender is FrameworkElement { IsLoaded: true }) Page_Loaded(sender, new RoutedEventArgs());
+    }
+
+    private static void Release(PdfPageModel page)
+    {
+        page.IsRealized = false;
+        page.Image = null;
+        page.RenderedWidth = 0;
     }
 
     private void Page_Loaded(object sender, RoutedEventArgs e)
@@ -136,7 +136,7 @@ public partial class PdfViewer : Window
 
     private void Page_Unloaded(object sender, RoutedEventArgs e)
     {
-        if ((sender as FrameworkElement)?.DataContext is PdfPageModel p) p.IsRealized = false;
+        if ((sender as FrameworkElement)?.DataContext is PdfPageModel p) Release(p);
     }
 
     private void PageList_ScrollChanged(object sender, ScrollChangedEventArgs e) => UpdatePageText();
@@ -153,6 +153,9 @@ public partial class PdfViewer : Window
             y += p.DisplayHeight + 14;
             if (y > offset) { current = p.Index + 1; break; }
         }
+        _current = current - 1;
+        Previous.IsEnabled = current > 1;
+        Next.IsEnabled = current < _pages.Count;
         PageText.Text = $"Page {current} of {_pages.Count}";
     }
 
@@ -164,48 +167,38 @@ public partial class PdfViewer : Window
         return null;
     }
 
-    private void SetZoom(double zoom)
+    public void GoTo(int index)
     {
-        _zoom = Math.Clamp(zoom, ZoomSteps[0], ZoomSteps[^1]);
+        if (_pages.Count == 0) return;
+        _current = Math.Clamp(index, 0, _pages.Count - 1);
+        var scroll = FindScrollViewer(PageList);
+        scroll?.ScrollToVerticalOffset(_pages.Take(_current).Sum(p => p.DisplayHeight + 14));
+        scroll?.ScrollToHorizontalOffset(Math.Max(0, (_pages[_current].DisplayWidth - PageList.ActualWidth) / 2));
+    }
+
+    public void Step(int delta) => GoTo(_current + delta);
+    private void Previous_Click(object sender, RoutedEventArgs e) => Step(-1);
+    private void Next_Click(object sender, RoutedEventArgs e) => Step(1);
+    public event Action? ZoomChanged;
+
+    public void SetZoom(double value)
+    {
+        Zoom = Math.Clamp(value, 0.5, 5);
         Relayout();
+        ZoomChanged?.Invoke();
     }
 
-    private void ZoomIn_Click(object sender, RoutedEventArgs e) => SetZoom(ZoomSteps.FirstOrDefault(z => z > _zoom + 0.01, ZoomSteps[^1]));
-    private void ZoomOut_Click(object sender, RoutedEventArgs e) => SetZoom(ZoomSteps.LastOrDefault(z => z < _zoom - 0.01, ZoomSteps[0]));
-    private void Fit_Click(object sender, RoutedEventArgs e) => SetZoom(1.0);
-
-    private async void Save_Click(object sender, RoutedEventArgs e)
+    private void Fit_Click(object sender, RoutedEventArgs e)
     {
-        if (_transfer != null) { await _transfer.SaveAs(); return; }
-        try
-        {
-            var saved = SafeFiles.SaveCopy(_path, Path.GetFileName(_path), ask: true);
-            if (saved != null) MainViewModel.Notify($"Saved to {Path.GetFileName(saved)}");
-        }
-        catch (IOException ex)
-        {
-            MainViewModel.Notify("Couldn't save the file: " + ex.Message, isError: true);
-        }
-    }
-
-    private void External_Click(object sender, RoutedEventArgs e) => SafeFiles.Open(_path);
-
-    private void OnKey(object sender, KeyEventArgs e)
-    {
-        var ctrl = Keyboard.Modifiers.HasFlag(ModifierKeys.Control);
-        switch (e.Key)
-        {
-            case Key.Escape: Close(); e.Handled = true; break;
-            case Key.OemPlus or Key.Add when ctrl: ZoomIn_Click(this, e); e.Handled = true; break;
-            case Key.OemMinus or Key.Subtract when ctrl: ZoomOut_Click(this, e); e.Handled = true; break;
-            case Key.D0 or Key.NumPad0 when ctrl: Fit_Click(this, e); e.Handled = true; break;
-        }
+        _fitWidth = !_fitWidth;
+        Fit.Content = _fitWidth ? "Fit page" : "Fit width";
+        SetZoom(1);
     }
 
     private void OnWheel(object sender, MouseWheelEventArgs e)
     {
         if (!Keyboard.Modifiers.HasFlag(ModifierKeys.Control)) return;
         e.Handled = true;
-        if (e.Delta > 0) ZoomIn_Click(this, e); else ZoomOut_Click(this, e);
+        SetZoom(Zoom * (e.Delta > 0 ? 1.25 : 0.8));
     }
 }

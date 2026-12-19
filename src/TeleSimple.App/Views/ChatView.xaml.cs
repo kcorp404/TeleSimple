@@ -255,10 +255,16 @@ public partial class ChatView : UserControl
         switch (hit.Tag)
         {
             case "media" when hit.DataContext is MediaModel media:
-                await OnMediaClick(m, media, hit);
+                if (media.NeedsSpoilerCover) { media.SpoilerRevealed = true; return; }
+                var message = m.Messages.FirstOrDefault(x => x.Id == media.MessageId);
+                if (message != null) MediaViewer.Open(_vm, message);
                 break;
             case "document" when hit.DataContext is DocumentModel doc:
-                OpenDocument(doc);
+                var document = m.Messages.FirstOrDefault(x => x.Id == doc.File.MessageId);
+                if (doc.File.IsBusy) doc.File.Cancel();
+                else if (doc.IsAudio && VoicePlayer.CanPlay(doc.File.LocalPath)) VoicePlayer.Toggle(doc);
+                else if (document != null && PreviewItem.From(document) != null) MediaViewer.Open(_vm, document);
+                else doc.File.OpenOrDownload();
                 break;
             case "voice-play" when hit.DataContext is DocumentModel voice:
                 VoicePlayer.Toggle(voice);
@@ -269,93 +275,12 @@ public partial class ChatView : UserControl
         }
     }
 
-    /// <summary>PDFs open in TeleSimple's viewer, audio plays inline, everything else opens with Windows.</summary>
-    private static void OpenDocument(DocumentModel doc)
-    {
-        if (doc.File.IsBusy) { doc.File.Cancel(); return; }
-        if (doc.IsAudio && VoicePlayer.CanPlay(doc.File.LocalPath)) { VoicePlayer.Toggle(doc); return; }
-        if (doc.IsPdf && PdfPreview.IsAvailable)
-        {
-            if (doc.File.IsDownloaded && doc.File.LocalPath != null) { PdfViewer.Open(doc.File.LocalPath, doc.Name, doc.File); return; }
-            void Ready(FileTransfer t)
-            {
-                t.Completed -= Ready;
-                AppHost.Current.Post(() => { if (t.LocalPath != null) PdfViewer.Open(t.LocalPath, doc.Name, t); });
-            }
-            doc.File.Completed += Ready;
-            doc.File.Download();
-            return;
-        }
-        doc.File.OpenOrDownload();
-    }
-
-    private async Task OnMediaClick(MessageViewModel m, MediaModel media, FrameworkElement tile)
-    {
-        if (media.NeedsSpoilerCover) { media.SpoilerRevealed = true; return; }
-        if (media.ImageFailed || (media.Image == null && media.Kind == MediaKind.Photo)) { await media.LoadNow(); return; }
-        switch (media.Kind)
-        {
-            case MediaKind.Animation:
-            case MediaKind.VideoNote:
-                ToggleInline(media, tile);
-                break;
-            case MediaKind.Sticker:
-                break;
-            default:
-                if (_vm != null) MediaViewer.Open(_vm, m, media);
-                break;
-        }
-    }
-
-    /// <summary>GIFs and round videos play inline, looping (muted for GIFs).</summary>
-    private static void ToggleInline(MediaModel media, FrameworkElement tile)
-    {
-        var player = FindChild<MediaElement>(tile);
-        if (player == null || media.Main == null) return;
-        if (media.IsPlaying)
-        {
-            player.Stop();
-            media.IsPlaying = false;
-            return;
-        }
-        void Play()
-        {
-            if (media.Main.LocalPath == null) return;
-            player.IsMuted = media.Kind == MediaKind.Animation;
-            player.Source = new Uri(media.Main.LocalPath);
-            player.MediaEnded -= Loop;
-            player.MediaEnded += Loop;
-            player.MediaFailed += (_, _) => { media.IsPlaying = false; MainViewModel.Notify("This video format can't be played here. Use Open to view it in another app.", true); };
-            player.Play();
-            media.IsPlaying = true;
-        }
-        void Loop(object? s, RoutedEventArgs e) { player.Position = TimeSpan.Zero; player.Play(); }
-        if (media.Main.IsDownloaded) Play();
-        else
-        {
-            void Done(FileTransfer f) { f.Completed -= Done; tile.Dispatcher.BeginInvoke(Play); }
-            media.Main.Completed += Done;
-            media.Main.Download();
-        }
-    }
-
-    private static T? FindChild<T>(DependencyObject parent) where T : DependencyObject
-    {
-        for (var i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
-        {
-            var c = VisualTreeHelper.GetChild(parent, i);
-            if (c is T t) return t;
-            var r = FindChild<T>(c);
-            if (r != null) return r;
-        }
-        return null;
-    }
-
     private async void Bubble_MouseRightButtonUp(object sender, MouseButtonEventArgs e)
     {
         if (_vm == null || (sender as FrameworkElement)?.DataContext is not MessageViewModel m || m.IsService) return;
         e.Handled = true;
-        var menu = await MessageMenu.BuildAsync(_vm, m, e.OriginalSource as DependencyObject);
+        var source = e.OriginalSource as DependencyObject;
+        var menu = await MessageMenu.BuildAsync(_vm, m, TaggedAncestor(source, "media", "document", "voice-play") ?? source);
         if (menu == null) return;
         menu.PlacementTarget = sender as UIElement;
         menu.Placement = PlacementMode.MousePoint;

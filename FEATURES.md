@@ -87,7 +87,7 @@ Legend:
 | Auto-download rules (per chat type, size limits) | 🟡 |
 | Documents/audio with live download progress, open, save as, show in folder | 🟡 |
 | Dangerous file types require confirmation before opening | 🟡 |
-| Media viewer: zoom, pan, navigation, video controls, save, copy, open externally | 🟡 |
+| Resizable viewer with full screen, mixed photo/video/PDF navigation, page controls, audio previews, zoom, pan, save and copy | 🟡 |
 | Voice messages: waveform, playback (Media Foundation; falls back to default player) | ✅ waveform tests / 🟡 |
 | Upload image by paste with formatted caption | ✅ real account |
 | Upload via picker / drag-and-drop, albums, send as file | 🟡 |
