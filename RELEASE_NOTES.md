@@ -1,3 +1,11 @@
+# TeleSimple Windows 0.9.0-beta.10 and macOS 0.10.0-beta.1
+
+- WhatsApp reactions now follow a contact from their private ID to their phone number even when
+  the reaction arrives before the photo. A late mute acknowledgement respects a newer phone change.
+- Both desktops offer a one-week mute and allow duration changes without unmuting first.
+- Mac sends a timed mute with its actual expiry, shows sync progress in Settings → Accounts,
+  and updates reactions and receipts without treating them as new incoming messages.
+
 # TeleSimple macOS 0.10.0-beta.1 — native Rust + Swift
 
 - Replaced the reduced Avalonia preview with a native SwiftUI/AppKit interface and Rust service.

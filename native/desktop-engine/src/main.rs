@@ -356,6 +356,8 @@ impl Engine {
                     } else {
                         child.call("sendSyncRequest", json!({})).await?;
                     }
+                } else {
+                    bail!("Connect a linked account before syncing chat settings")
                 }
                 Ok(Some(json!({"@type":"ok"})))
             }

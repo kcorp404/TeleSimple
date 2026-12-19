@@ -1,10 +1,14 @@
 import AppKit
+
 import ServiceManagement
+
 import SwiftUI
 
 struct SettingsView: View {
   @EnvironmentObject var store: Store
   @Environment(\.dismiss) var dismiss
+  @State private var syncing = Set<String>()
+  @State private var lastSync = [String: Date]()
   @State private var tab = "Appearance"
   @State private var firstName = ""
   @State private var lastName = ""
@@ -498,9 +502,26 @@ struct SettingsView: View {
           }
         }
       }
-      Button("Sync linked chat settings now") {
-        Task {
-          await store.perform { _ = try await store.engine.call("sync", account: store.active) }
+      if !isTelegram && !store.active.isEmpty {
+        HStack {
+          Button("Sync chat settings now") {
+            let account = store.active
+            syncing.insert(account)
+            Task {
+              defer { syncing.remove(account) }
+              await store.perform {
+                _ = try await store.engine.call("sync", account: account, timeout: 120)
+                lastSync[account] = Date()
+              }
+            }
+          }.disabled(syncing.contains(store.active))
+          if syncing.contains(store.active) {
+            ProgressView().controlSize(.small)
+            Text("Syncing…")
+          } else if let date = lastSync[store.active] {
+            Text("Synced at \(date.formatted(date: .omitted, time: .standard))").foregroundStyle(
+              .secondary)
+          }
         }
       }
     }

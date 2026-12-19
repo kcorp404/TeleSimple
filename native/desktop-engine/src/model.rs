@@ -205,6 +205,7 @@ pub fn merge_message(list: &mut Vec<Value>, mut incoming: Value) {
         for key in [
             "_id",
             "_local",
+            "_receipt",
             "_reactions",
             "_pending_reactions",
             "_votes",
@@ -263,7 +264,10 @@ pub fn reaction(message: &mut Value, r: &Value, canonical_sender: &str) {
         canonical_sender
     };
     let old = &message["_reactions"][key];
-    let stamp = n(r, "timestamp_ms").max(n(r, "ts") * 1000);
+    let stamp = match n(r, "timestamp_ms") {
+        0 => n(r, "ts").saturating_mul(1000),
+        exact => exact,
+    };
     if !old.is_null() && n(old, "timestamp_ms") > stamp {
         return;
     }

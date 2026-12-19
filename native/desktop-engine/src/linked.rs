@@ -61,9 +61,9 @@ impl Engine {
             .messages
             .get(a)
             .and_then(|m| m.get(j))
-            .cloned()
+            .map(Vec::as_slice)
             .unwrap_or_default();
-        chat(j, &c, &ms)
+        chat(j, &c, ms)
     }
     fn publish_chat(&self, a: &str, j: &str) {
         self.emit(
@@ -94,8 +94,17 @@ impl Engine {
             .or_default()
             .entry(j.into())
             .or_insert(json!({}));
+        // Recheck under the write lock. An outbound request can finish after a newer phone action.
+        if fields.get("mute_end").is_some() && n(c, "_mute_stamp") > n(&fields, "_mute_stamp") {
+            if fields.get("_mute_stamp").is_some() {
+                return;
+            }
+        }
         if let Some(o) = fields.as_object() {
             for (k, value) in o {
+                if k == "mute_end" && n(c, "_mute_stamp") > n(&fields, "_mute_stamp") {
+                    continue;
+                }
                 if k == "name" && value.as_str() == Some("") && !s(c, "name").is_empty() {
                     continue;
                 }
@@ -176,14 +185,26 @@ impl Engine {
             return;
         }
         let mut v = self.vault.lock().unwrap();
-        v.state
-            .aliases
-            .entry(a.into())
-            .or_default()
-            .insert(old.into(), new.into());
+        let aliases = v.state.aliases.entry(a.into()).or_default();
+        if aliases.get(old).is_some_and(|existing| existing == new) {
+            return;
+        }
+        aliases.insert(old.into(), new.into());
         let chats = v.state.chats.entry(a.into()).or_default();
+        let had_chat = chats.contains_key(old);
         if let Some(c) = chats.remove(old) {
             let dest = chats.entry(new.into()).or_insert(json!({}));
+            if n(&c, "_mute_stamp") > n(dest, "_mute_stamp")
+                || (n(dest, "_mute_stamp") == 0
+                    && n(dest, "mute_end") == 0
+                    && n(&c, "mute_end") != 0)
+            {
+                dest["mute_end"] = c["mute_end"].clone();
+                dest["_mute_stamp"] = c["_mute_stamp"].clone();
+            }
+            if !b(&c, "_contact_only") {
+                dest["_contact_only"] = json!(false);
+            }
             for (k, value) in c.as_object().into_iter().flatten() {
                 if dest[k].is_null() {
                     dest[k] = value.clone()
@@ -214,6 +235,13 @@ impl Engine {
                 }
             }
         }
+        // A target may already be stored under the phone number when its LID is resolved.
+        let loaded: std::collections::HashSet<_> = ms
+            .get(new)
+            .into_iter()
+            .flatten()
+            .map(|m| format!("{new}\n{}", s(m, "id")))
+            .collect();
         let pending = v.state.pending.entry(a.into()).or_default();
         for key in pending.keys().cloned().collect::<Vec<_>>() {
             if let Some(suffix) = key.strip_prefix(&format!("{old}\n")) {
@@ -229,13 +257,24 @@ impl Engine {
                 }
             }
         }
+        let ready: Vec<_> = loaded
+            .into_iter()
+            .filter_map(|key| pending.remove(&key))
+            .flatten()
+            .collect();
         v.dirty = true;
         drop(v);
-        self.emit(
-            a,
-            json!({"@type":"updateDeleteChat","chat_id":chat_id(old)}),
-        );
-        self.publish_chat(a, new);
+        if had_chat {
+            self.emit(
+                a,
+                json!({"@type":"updateDeleteChat","chat_id":chat_id(old)}),
+            );
+            self.publish_chat(a, new);
+        }
+        for mut event in ready {
+            event["chat"] = json!(new);
+            self.apply_linked(a, event);
+        }
     }
     pub fn apply_linked(&self, a: &str, e: Value) {
         match s(&e,"t") {
@@ -248,21 +287,23 @@ impl Engine {
     if !s(&e,"pn").is_empty()&&!s(&e,"lid").is_empty(){self.merge_alias(a,s(&e,"lid"),s(&e,"pn"))}
     let j=self.canonical(a,s(&e,"jid"));
     let mut fields=e.clone();fields["_contact_only"]=json!(false);fields.as_object_mut().unwrap().remove("messages");if n(&fields,"mute_end")>10_000_000_000{fields["mute_end"]=json!(n(&fields,"mute_end")/1000)}
-    // App-state mute actions are authoritative, even when a delayed history snapshot follows.
-    {let v=self.vault.lock().unwrap();if v.state.chats.get(a).and_then(|m|m.get(&j)).is_some_and(|c|n(c,"_mute_stamp")>0){fields.as_object_mut().unwrap().remove("mute_end");}}
     self.update_chat(a,&j,fields);
     let messages=array(&e,"messages");for m in messages.iter().filter(|m|s(m,"kind")!="reaction"){self.apply_linked(a,json_with(&json_with(m,"_history",json!(true)),"t",json!("msg")))}for m in messages.iter().filter(|m|s(m,"kind")=="reaction"){self.apply_linked(a,json_with(&json_with(m,"_history",json!(true)),"t",json!("msg")))}
    },
    "msg"=>{
     let j=self.canonical(a,s(&e,"chat"));if j.is_empty(){return}
     let mut e=e.clone();e["chat"]=json!(j);let mut sender=self.canonical(a,s(&e,"sender"));if sender.is_empty()&&b(&e,"from_me"){sender=self.vault.lock().unwrap().state.profiles.get(a).map(|p|s(p,"jid").to_string()).unwrap_or_default()}e["sender"]=json!(sender);
-    let kind=s(&e,"kind").to_string();let mut v=self.vault.lock().unwrap();
+    let kind=s(&e,"kind").to_string();
+    if matches!(kind.as_str(),"reaction"|"edit"|"revoke"|"poll_vote") {
+        if s(&e,"target").is_empty(){return}
+    } else if kind!="ephemeral" && s(&e,"id").is_empty(){return}
+    let mut v=self.vault.lock().unwrap();
     v.state.chats.entry(a.into()).or_default().entry(j.clone()).or_insert(json!({"name":s(&e,"push_name")}))["_contact_only"]=json!(false);
     if kind=="reaction"||kind=="edit"||kind=="revoke"||kind=="poll_vote"{
      let target=s(&e,"target").to_string();let ms=v.state.messages.entry(a.into()).or_default().entry(j.clone()).or_default();
      if let Some(m)=ms.iter_mut().find(|m|s(m,"id")==target){
       if kind=="poll_vote"{poll_vote(m,&e,&sender)}else if kind=="reaction"{reaction(m,&e,&sender)}else if kind=="edit"{edit_message(m,&e);}else{m["kind"]=json!("revoke")}
-      let update=message(m);v.dirty=true;drop(v);self.emit(a,json!({"@type":"updateNewMessage","message":update}));
+      let update=message(m);v.dirty=true;drop(v);self.emit(a,json!({"@type":"updateLinkedMessage","message":update}));
      }else{v.state.pending.entry(a.into()).or_default().entry(format!("{j}\n{target}")).or_default().push(e.clone());v.dirty=true;drop(v)}
     }else if kind=="ephemeral"{drop(v);self.update_chat(a,&j,json!({"ephemeral":n(&e,"expiration")}));}
     else{
@@ -272,7 +313,7 @@ impl Engine {
      merge_message(ms,e.clone());let m=ms.iter_mut().find(|m|s(m,"id")==rawid).unwrap();
      for r in embedded.iter().chain(pending.iter()){let who=if b(r,"from_me"){"self"}else{aliases.get(s(r,"sender")).map(String::as_str).unwrap_or(s(r,"sender"))};match s(r,"kind"){"edit"=>{edit_message(m,r)},"revoke"=>m["kind"]=json!("revoke"),"poll_vote"=>poll_vote(m,r,who),_=>reaction(m,r,who)}}
      let update=message(m);if !existed&&!b(&e,"from_me")&&!b(&e,"_history")&&s(&e,"t")=="msg" {let c=v.state.chats.get_mut(a).unwrap().get_mut(&j).unwrap();c["unread"]=json!(n(c,"unread")+1)}
-     v.dirty=true;drop(v);self.emit(a,json!({"@type":"updateNewMessage","message":update}));
+     v.dirty=true;drop(v);self.emit(a,json!({"@type":if existed {"updateLinkedMessage"}else{"updateNewMessage"},"message":update}));
     }self.publish_chat(a,&j);if kind=="poll_vote"||kind=="poll"{let _=self.out.send(json!({"event":"pollChanged","account":a,"chat_id":chat_id(&j),"message_id":if kind=="poll"{id(s(&e,"id"))}else{id(s(&e,"target"))}}));}
    },
    "mute"=>{let j=self.canonical(a,s(&e,"jid"));let stamp=n(&e,"timestamp_ms");let old=self.vault.lock().unwrap().state.chats.get(a).and_then(|cs|cs.get(&j)).map(|c|n(c,"_mute_stamp")).unwrap_or(0);if stamp>=old{let end=if !b(&e,"muted"){0}else if n(&e,"until")==0{i32::MAX as i64}else{let until=n(&e,"until");if until>10_000_000_000{until/1000}else{until}};self.update_chat(a,&j,json!({"mute_end":end,"_mute_stamp":stamp.max(1)}));}},
@@ -288,7 +329,7 @@ impl Engine {
     if typ.starts_with("readself")||(b(&e,"from_me")&&typ.starts_with("read")){self.update_chat(a,&j,json!({"unread":0,"marked_unread":false}));}
     else if ["delivered","read","played"].contains(&typ){let ids=array(&e,"ids");let mut v=self.vault.lock().unwrap();let mut changed=vec![];
      if let Some(ms)=v.state.messages.get_mut(a).and_then(|m|m.get_mut(&j)){for m in ms.iter_mut().filter(|m|ids.iter().any(|i|i.as_str()==Some(s(m,"id")))){let old=s(m,"_receipt");if (old=="read"||old=="played")&&typ=="delivered"{continue}m["_receipt"]=json!(typ);changed.push(message(m));}}
-     v.dirty=true;drop(v);for m in changed{self.emit(a,json!({"@type":"updateNewMessage","message":m}));}
+     v.dirty=true;drop(v);for m in changed{self.emit(a,json!({"@type":"updateLinkedMessage","message":m}));}
     }
    },
    "presence"=>self.emit(a,json!({"@type":"updateUserStatus","user_id":id(s(&e,"jid")),"status":{"@type":if s(&e,"status")=="available"{"userStatusOnline"}else{"userStatusOffline"},"was_online":n(&e,"last_seen")}})),
@@ -374,7 +415,7 @@ impl Engine {
                 v.dirty = true;
                 drop(v);
                 let result = message(&m);
-                self.emit(a, json!({"@type":"updateNewMessage","message":result}));
+                self.emit(a, json!({"@type":"updateLinkedMessage","message":result}));
                 Ok(result)
             }
             "setPinnedChats" => {
@@ -802,6 +843,9 @@ impl Engine {
                     ),
                 };
                 let mut args = json!({"jid":jid,"read":!b(&r,"is_marked_as_unread"),"seconds":n(&r["notification_settings"],"mute_for")});
+                if cmd == "mute" && n(&args, "seconds") < i32::MAX as i64 {
+                    args["until_ms"] = json!(n(&fields, "mute_end") * 1000);
+                }
                 if let Some(m) = self.messages(a, &jid).last() {
                     args["last_id"] = m["id"].clone();
                     args["last_ts"] = m["ts"].clone();
@@ -1222,6 +1266,60 @@ for line in sys.stdin:
             1
         );
         assert_eq!(e.chat_value("a", j)["title"], "Alice");
+        std::fs::remove_dir_all(&e.root).unwrap();
+    }
+    #[test]
+    fn alias_replays_pending_reaction_on_existing_photo_and_keeps_newest_mute() {
+        let e = Engine::fixture();
+        let j = "peer@s.whatsapp.net";
+        let lid = "peer@lid";
+        e.apply_linked(
+            "a",
+            json!({"t":"msg","chat":j,"id":"photo","kind":"image","from_me":true}),
+        );
+        e.apply_linked(
+            "a",
+            json!({"t":"mute","jid":j,"muted":true,"until":-1,"timestamp_ms":100}),
+        );
+        e.apply_linked(
+            "a",
+            json!({"t":"mute","jid":lid,"muted":false,"timestamp_ms":200}),
+        );
+        e.apply_linked("a",json!({"t":"msg","chat":lid,"target":"photo","kind":"reaction","sender":lid,"emoji":"❤️","timestamp_ms":100}));
+        e.apply_linked("a", json!({"t":"lid_map","maps":[{"lid":lid,"pn":j}]}));
+        assert_eq!(e.chat_value("a", j)["notification_settings"]["mute_for"], 0);
+        assert_eq!(e.messages("a", j)[0]["_reactions"][j]["emoji"], "❤️");
+        e.apply_linked("a", json!({"t":"msg","chat":j,"kind":"image","id":""}));
+        assert_eq!(e.messages("a", j).len(), 1);
+        std::fs::remove_dir_all(&e.root).unwrap();
+    }
+    #[tokio::test]
+    async fn timed_mute_sends_absolute_milliseconds_only_for_finite_durations() {
+        let e = Engine::fixture();
+        let j = "peer@s.whatsapp.net";
+        e.update_chat("a", j, json!({"name":"Peer"}));
+        let script = r#"import sys,json,time
+for line in sys.stdin:
+ c=json.loads(line)
+ seconds=c['seconds']
+ if seconds==3600:
+  assert c['cmd']=='mute' and abs(c['until_ms']/1000-time.time()-seconds)<10
+ else:
+  assert 'until_ms' not in c and c['cmd']==('unmute' if seconds==0 else 'mute')
+ print(json.dumps({'t':'resp','id':c['id'],'ok':True,'data':{}}),flush=True)
+"#;
+        let mut cmd =
+            tokio::process::Command::new(if cfg!(windows) { "python" } else { "python3" });
+        cmd.args(["-u", "-c", script]);
+        let (child, _events) = RpcChild::start(cmd, false).await.unwrap();
+        for seconds in [3600, i32::MAX, 0] {
+            e.linked_request("a",&child,"whatsapp",json!({"@type":"setChatNotificationSettings","chat_id":chat_id(j),"notification_settings":{"mute_for":seconds}})).await.unwrap();
+            let left = e.chat_value("a", j)["notification_settings"]["mute_for"]
+                .as_i64()
+                .unwrap();
+            assert!((left - seconds as i64).abs() <= 1);
+        }
+        child.stop().await;
         std::fs::remove_dir_all(&e.root).unwrap();
     }
     #[test]

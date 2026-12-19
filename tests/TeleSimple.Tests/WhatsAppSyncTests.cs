@@ -45,6 +45,20 @@ public sealed class WhatsAppSyncTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Late_acknowledgement_does_not_overwrite_a_newer_phone_unmute()
+    {
+        History();
+        _bridge.OnCall = (cmd, _) =>
+        {
+            if (cmd == "mute")
+                Emit(new { t = "mute", jid = Jid, muted = false, timestamp_ms = DateTimeOffset.UtcNow.AddSeconds(1).ToUnixTimeMilliseconds() });
+            return Task.FromResult(JsonSerializer.SerializeToElement(new { }));
+        };
+        await _session.SetMuteAsync(ChatId, 3600);
+        Assert.Equal(0, _session.Cache.GetChat(ChatId)!.NotificationSettings.MuteFor);
+    }
+
+    [Fact]
     public void Timed_mute_expiry_refreshes_the_cache()
     {
         var until = DateTimeOffset.UtcNow.AddHours(8).ToUnixTimeMilliseconds();
@@ -73,6 +87,20 @@ public sealed class WhatsAppSyncTests : IAsyncLifetime
         Emit(new { t = "msg", chat = Jid, kind = "reaction", target = "photo", sender = "9@s.whatsapp.net", emoji = "", timestamp_ms = 300L });
         History([Reaction("👍", 100), Photo("photo")]);
         Assert.Null((await _session.GetHistoryAsync(ChatId, 0, 0, 50)).Single().InteractionInfo);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Early_reaction_follows_private_id_when_phone_number_is_resolved(bool photoFirst)
+    {
+        const string lid = "555@lid", pn = "555@s.whatsapp.net";
+        void SendPhoto() => Emit(new { t = "chat", jid = pn, messages = new[] { Photo("photo") } });
+        Emit(new { t = "msg", chat = lid, kind = "reaction", target = "photo", sender = lid, emoji = "❤️", timestamp_ms = 200L });
+        if (photoFirst) SendPhoto();
+        Emit(new { t = "lid_map", maps = new[] { new { lid, pn } } });
+        if (!photoFirst) SendPhoto();
+        AssertReaction((await _session.GetHistoryAsync(WaSession.ChatIdOf(pn), 0, 0, 50)).Single(), "❤️");
     }
 
     [Fact]

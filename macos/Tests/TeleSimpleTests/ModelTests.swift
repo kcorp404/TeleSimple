@@ -75,6 +75,18 @@ final class ModelTests: XCTestCase {
     XCTAssertEqual(try J.parse(value.data())["id"].integer, id)
     XCTAssertEqual(try J.parse(value.data())["chat_id"].integer, -100_123_456_789)
   }
+  @MainActor func testLinkedUpdateOnlyChangesLoadedRows() {
+    let store = Store()
+    let photo = td("message", ["id": 5, "chat_id": 2, "is_outgoing": true])
+    let update = td("updateLinkedMessage", ["message": photo.merged(["edit_date": 123])])
+    let event = J.object(["event": "update", "account": "a", "data": update])
+    store.event(event)
+    XCTAssertNil(store.messages["a:2"])
+    store.merge([Message(account: "a", value: photo)], into: "a:2")
+    store.event(event)
+    XCTAssertEqual(store.messages["a:2"]?.count, 1)
+    XCTAssertEqual(store.messages["a:2"]?.first?.value["edit_date"].integer, 123)
+  }
   @MainActor func testReactionUpdateKeepsOneSentImage() {
     let store = Store()
     let m = td(

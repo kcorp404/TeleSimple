@@ -86,6 +86,17 @@ public sealed partial class WaSession
         RefreshLastIf(jid, m);
     }
 
+    // A reaction can be the only event under a private ID, before either chat exists.
+    private void ReconcilePendingReactions(string lid, string pn)
+    {
+        lock (_store.Gate)
+        {
+            var pending = _pendingReactions.Where(p => p.Key.Chat == lid || p.Key.Chat == pn).ToArray();
+            foreach (var pair in pending) _pendingReactions.Remove(pair.Key);
+            foreach (var pair in pending) ApplyReaction(pn, pair.Key.Target, pair.Value);
+        }
+    }
+
     private void ApplyPendingReactions(string jid, WaMessage m)
     {
         lock (_store.Gate)

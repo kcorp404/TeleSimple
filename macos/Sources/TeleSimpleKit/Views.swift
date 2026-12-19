@@ -1,6 +1,9 @@
 import AppKit
+
 import CoreImage.CIFilterBuiltins
+
 import SwiftUI
+
 import UniformTypeIdentifiers
 
 struct RootView: View {
@@ -439,6 +442,17 @@ struct ChatRow: View {
   }
 }
 struct ChatMenu: View {
+  func mute(_ seconds: Int64) {
+    send(
+      "setChatNotificationSettings",
+      [
+        "notification_settings": td(
+          "chatNotificationSettings",
+          [
+            "use_default_mute_for": false, "mute_for": .int(seconds),
+          ])
+      ])
+  }
   @EnvironmentObject var store: Store
   let chat: Chat
   var body: some View {
@@ -450,23 +464,13 @@ struct ChatMenu: View {
           "chat_list": td(chat.archived ? "chatListArchive" : "chatListMain"),
         ])
     }
-    Menu(chat.muted ? "Unmute / mute" : "Mute") {
-      ForEach([0, 3600, 28800, 172800, Int(Int32.max)], id: \.self) { seconds in
-        Button(
-          seconds == 0
-            ? "Unmute"
-            : seconds == Int(Int32.max)
-              ? "Forever" : seconds == 3600 ? "1 hour" : seconds == 28800 ? "8 hours" : "2 days"
-        ) {
-          send(
-            "setChatNotificationSettings",
-            [
-              "notification_settings": td(
-                "chatNotificationSettings",
-                ["use_default_mute_for": false, "mute_for": .int(Int64(seconds))])
-            ])
-        }
-      }
+    if chat.muted { Button("Unmute") { mute(0) } }
+    Menu(chat.muted ? "Change mute duration" : "Mute notifications") {
+      Button("1 hour") { mute(3600) }
+      Button("8 hours") { mute(28800) }
+      Button("2 days") { mute(172800) }
+      Button("1 week") { mute(604800) }
+      Button("Forever") { mute(Int64(Int32.max)) }
     }
     Button(chat.archived ? "Unarchive" : "Archive") {
       send("addChatToList", ["chat_list": td(chat.archived ? "chatListMain" : "chatListArchive")])

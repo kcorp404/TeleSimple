@@ -57,7 +57,15 @@ codesign --verify --deep --strict --verbose=2 "$app"
 ln -sfn /Applications "$stage/Applications"
 cp docs/MACOS.md "$stage/Read Me.md"
 dmg="$out/TeleSimple-$version-macos-arm64.dmg"
-hdiutil create -volname TeleSimple -srcfolder "$stage" -ov -format UDZO "$dmg"
+# Spotlight can briefly hold the staging volume open on hosted runners.
+for attempt in 1 2 3 4; do
+  if hdiutil create -volname TeleSimple -srcfolder "$stage" -ov -format UDZO "$dmg" 2>"$out/hdiutil.log"; then
+    break
+  fi
+  cat "$out/hdiutil.log" >&2
+  if [[ $attempt == 4 ]] || ! grep -qi 'resource busy' "$out/hdiutil.log"; then exit 1; fi
+  sleep "$((attempt * 3))"
+done
 hdiutil verify "$dmg"
 (cd "$out" && shasum -a 256 "$(basename "$dmg")" > "$(basename "$dmg").sha256")
 echo "Built $dmg"

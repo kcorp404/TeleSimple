@@ -1,5 +1,7 @@
 import AppKit
+
 import SwiftUI
+
 import UserNotifications
 
 @MainActor final class Store: ObservableObject {
@@ -264,6 +266,13 @@ import UserNotifications
     case "updateChatNotificationSettings":
       patch(key, ["notification_settings": u["notification_settings"]])
     case "updateChatDraftMessage": patch(key, ["draft_message": u["draft_message"]])
+    case "updateLinkedMessage":
+      // Receipts, edits and reactions must never mark an unread conversation as read.
+      let changed = Message(account: a, value: u["message"])
+      let conversation = "\(a):\(changed.chat)"
+      if let index = messages[conversation]?.firstIndex(where: { $0.id == changed.id }) {
+        messages[conversation]?[index] = changed
+      }
     case "updateNewMessage", "updateMessageSendSucceeded", "updateMessageSendFailed":
       let m = Message(account: a, value: u["message"])
       let mk = "\(a):\(m.chat)"
@@ -278,7 +287,9 @@ import UserNotifications
       {
         onNotify?(c, m)
       }
-      if selected == mk && NSApp.isActive && !locked { read(mk) }
+      if selected == mk && NSApp.isActive && !locked && !m.value["_raw"]["_history"].flag {
+        read(mk)
+      }
     case "updateMessageContent":
       modifyMessage(key, u["message_id"].integer, ["content": u["new_content"]])
     case "updateMessageEdited":

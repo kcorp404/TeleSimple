@@ -101,17 +101,18 @@ public sealed partial class WaSession
             {
                 var jid = RequireJid(n.ChatId);
                 var seconds = n.NotificationSettings?.MuteFor ?? 0;
+                var requestedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
                 if (seconds <= 0)
                 {
                     await _bridge.CallAsync("unmute", new JsonObject { ["jid"] = jid }).ConfigureAwait(false);
-                    MutateChat(jid, c => { c.MuteEnd = 0; c.MuteUpdatedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(); }, notifications: true);
+                    MutateChat(jid, c => { if (c.MuteUpdatedAt > requestedAt) return; c.MuteEnd = 0; c.MuteUpdatedAt = requestedAt; }, notifications: true);
                 }
                 else
                 {
                     var forever = seconds >= 366 * 24 * 3600;
                     var until = forever ? 0 : DateTimeOffset.UtcNow.AddSeconds(seconds).ToUnixTimeMilliseconds();
                     await _bridge.CallAsync("mute", new JsonObject { ["jid"] = jid, ["until_ms"] = until }).ConfigureAwait(false);
-                    MutateChat(jid, c => { c.MuteEnd = forever ? -1 : until; c.MuteUpdatedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(); }, notifications: true);
+                    MutateChat(jid, c => { if (c.MuteUpdatedAt > requestedAt) return; c.MuteEnd = forever ? -1 : until; c.MuteUpdatedAt = requestedAt; }, notifications: true);
                 }
                 return Ok;
             }

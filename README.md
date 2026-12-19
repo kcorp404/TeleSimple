@@ -16,12 +16,12 @@ TeleSimple is not made or endorsed by Telegram, WhatsApp or Signal.
   [signal-cli](https://github.com/AsamK/signal-cli), with the same WhatsApp-style chat UI. signal-cli and a Java
   runtime are downloaded on first use (about 185 MB) and kept up to date; nothing extra ships in the installer.
 
-> Status: **beta (Windows 0.9.0-beta.9; native macOS 0.10.0-beta.1)**. See [FEATURES.md](FEATURES.md) for exactly what is implemented
+> Status: **beta (Windows 0.9.0-beta.10; native macOS 0.10.0-beta.1)**. See [FEATURES.md](FEATURES.md) for exactly what is implemented
 > and verified, and [ROADMAP.md](ROADMAP.md) for known gaps.
 
 ## Install
 
-1. Run `TeleSimple-0.9.0-beta.9-win-x64-setup.exe` (per-user install, no administrator rights, Windows 10 1809+ / Windows 11, x64).
+1. Run `TeleSimple-0.9.0-beta.10-win-x64-setup.exe` (per-user install, no administrator rights, Windows 10 1809+ / Windows 11, x64).
 2. On first launch TeleSimple asks for **your own Telegram API credentials**:
    - Open <https://my.telegram.org> → *API development tools* → create an app (any name, platform *Desktop*).
    - Paste `api_id` and `api_hash`. They are stored DPAPI-encrypted for your Windows user only.
