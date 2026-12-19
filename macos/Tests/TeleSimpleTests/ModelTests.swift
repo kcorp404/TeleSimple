@@ -75,6 +75,13 @@ final class ModelTests: XCTestCase {
     XCTAssertEqual(try J.parse(value.data())["id"].integer, id)
     XCTAssertEqual(try J.parse(value.data())["chat_id"].integer, -100_123_456_789)
   }
+  @MainActor func testUnopenedHistoryDoesNotPopulateTheViewCache() {
+    let store = Store()
+    let row = td("message", ["id": 5, "chat_id": 2, "_raw": .object(["_history": true])])
+    let update = td("updateNewMessage", ["message": row])
+    store.event(.object(["event": "update", "account": "a", "data": update]))
+    XCTAssertNil(store.messages["a:2"])
+  }
   @MainActor func testLinkedUpdateOnlyChangesLoadedRows() {
     let store = Store()
     let photo = td("message", ["id": 5, "chat_id": 2, "is_outgoing": true])

@@ -276,6 +276,56 @@ impl Engine {
             self.apply_linked(a, event);
         }
     }
+    fn import_history(&self, a: &str, mut chunk: Value) {
+        self.merge_alias(a, s(&chunk, "lid"), s(&chunk, "pn"));
+        let j = self.canonical(a, s(&chunk, "jid"));
+        if j.is_empty() || j.ends_with("@broadcast") || j.ends_with("@newsletter") {
+            return;
+        }
+        let mut messages = chunk["messages"].take();
+        // On-demand history describes the past, not the current chat settings. Other
+        // chunks encode absent protobuf options as null, including the mute expiry.
+        let older = s(&chunk, "sync_type")
+            .replace('_', "")
+            .to_ascii_lowercase()
+            .contains("ondemand");
+        if !older {
+            let mut fields = json!({"_contact_only":false});
+            for key in [
+                "name",
+                "description",
+                "ts",
+                "unread",
+                "marked_unread",
+                "archived",
+                "read_only",
+                "ephemeral",
+                "mute_end",
+            ] {
+                if !chunk[key].is_null() {
+                    fields[key] = chunk[key].take();
+                }
+            }
+            if !chunk["pinned"].is_null() {
+                fields["pinned"] = json!(b(&chunk, "pinned") || n(&chunk, "pinned") > 0);
+            }
+            if n(&fields, "mute_end") > 10_000_000_000 {
+                fields["mute_end"] = json!(n(&fields, "mute_end") / 1000);
+            }
+            self.update_chat(a, &j, fields);
+        }
+        if let Some(rows) = messages.as_array_mut() {
+            for row in rows.iter_mut().filter(|row| row.is_object()) {
+                row["chat"] = json!(j);
+                row["_history"] = json!(true);
+                row["t"] = json!("msg");
+                self.apply_linked(a, row.take());
+            }
+            if !rows.is_empty() {
+                self.publish_chat(a, &j);
+            }
+        }
+    }
     pub fn apply_linked(&self, a: &str, e: Value) {
         match s(&e,"t") {
    "qr"|"pair_code"=>self.emit(a,json!({"@type":"updateAuthorizationState","authorization_state":{"@type":"authorizationStateWaitOtherDeviceConfirmation","link":s(&e,"code"),"is_pairing_code":s(&e,"t")=="pair_code"}})),
@@ -283,13 +333,7 @@ impl Engine {
    "disconnected"|"replaced"=>self.emit(a,json!({"@type":"updateConnectionState","state":{"@type":"connectionStateConnecting"},"detail":if s(&e,"t")=="replaced"{"Another WhatsApp client took over this session"}else{s(&e,"error")}})),
    "logged_out"=>self.emit(a,json!({"@type":"updateAuthorizationState","authorization_state":{"@type":"authorizationStateClosed"}})),
    "fatal"|"pair_error"|"outdated"|"banned"=>self.emit(a,json!({"@type":"error","message":if s(&e,"error").is_empty(){s(&e,"t")}else{s(&e,"error")}})),
-   "chat"=>{
-    if !s(&e,"pn").is_empty()&&!s(&e,"lid").is_empty(){self.merge_alias(a,s(&e,"lid"),s(&e,"pn"))}
-    let j=self.canonical(a,s(&e,"jid"));
-    let mut fields=e.clone();fields["_contact_only"]=json!(false);fields.as_object_mut().unwrap().remove("messages");if n(&fields,"mute_end")>10_000_000_000{fields["mute_end"]=json!(n(&fields,"mute_end")/1000)}
-    self.update_chat(a,&j,fields);
-    let messages=array(&e,"messages");for m in messages.iter().filter(|m|s(m,"kind")!="reaction"){self.apply_linked(a,json_with(&json_with(m,"_history",json!(true)),"t",json!("msg")))}for m in messages.iter().filter(|m|s(m,"kind")=="reaction"){self.apply_linked(a,json_with(&json_with(m,"_history",json!(true)),"t",json!("msg")))}
-   },
+   "chat"=>self.import_history(a,e),
    "msg"=>{
     let j=self.canonical(a,s(&e,"chat"));if j.is_empty(){return}
     let mut e=e.clone();e["chat"]=json!(j);let mut sender=self.canonical(a,s(&e,"sender"));if sender.is_empty()&&b(&e,"from_me"){sender=self.vault.lock().unwrap().state.profiles.get(a).map(|p|s(p,"jid").to_string()).unwrap_or_default()}e["sender"]=json!(sender);
@@ -307,14 +351,15 @@ impl Engine {
      }else{v.state.pending.entry(a.into()).or_default().entry(format!("{j}\n{target}")).or_default().push(e.clone());v.dirty=true;drop(v)}
     }else if kind=="ephemeral"{drop(v);self.update_chat(a,&j,json!({"ephemeral":n(&e,"expiration")}));}
     else{
-     let key=format!("{j}\n{}",s(&e,"id"));let pending=v.state.pending.entry(a.into()).or_default().remove(&key).unwrap_or_default();let aliases=v.state.aliases.get(a).cloned().unwrap_or_default();
-     let ms=v.state.messages.entry(a.into()).or_default().entry(j.clone()).or_default();
+     let key=format!("{j}\n{}",s(&e,"id"));let pending=v.state.pending.entry(a.into()).or_default().remove(&key).unwrap_or_default();let state=&mut v.state;
+     let aliases=state.aliases.get(a);
+     let ms=state.messages.entry(a.into()).or_default().entry(j.clone()).or_default();
      let existed=ms.iter().any(|m|s(m,"id")==s(&e,"id"));let rawid=s(&e,"id").to_string();let embedded=array(&e,"reactions");
      merge_message(ms,e.clone());let m=ms.iter_mut().find(|m|s(m,"id")==rawid).unwrap();
-     for r in embedded.iter().chain(pending.iter()){let who=if b(r,"from_me"){"self"}else{aliases.get(s(r,"sender")).map(String::as_str).unwrap_or(s(r,"sender"))};match s(r,"kind"){"edit"=>{edit_message(m,r)},"revoke"=>m["kind"]=json!("revoke"),"poll_vote"=>poll_vote(m,r,who),_=>reaction(m,r,who)}}
+     for r in embedded.iter().chain(pending.iter()){let who=if b(r,"from_me"){"self"}else{aliases.and_then(|map|map.get(s(r,"sender"))).map(String::as_str).unwrap_or(s(r,"sender"))};match s(r,"kind"){"edit"=>{edit_message(m,r)},"revoke"=>m["kind"]=json!("revoke"),"poll_vote"=>poll_vote(m,r,who),_=>reaction(m,r,who)}}
      let update=message(m);if !existed&&!b(&e,"from_me")&&!b(&e,"_history")&&s(&e,"t")=="msg" {let c=v.state.chats.get_mut(a).unwrap().get_mut(&j).unwrap();c["unread"]=json!(n(c,"unread")+1)}
      v.dirty=true;drop(v);self.emit(a,json!({"@type":if existed {"updateLinkedMessage"}else{"updateNewMessage"},"message":update}));
-    }self.publish_chat(a,&j);if kind=="poll_vote"||kind=="poll"{let _=self.out.send(json!({"event":"pollChanged","account":a,"chat_id":chat_id(&j),"message_id":if kind=="poll"{id(s(&e,"id"))}else{id(s(&e,"target"))}}));}
+    }if !b(&e,"_history") || kind=="call" {self.publish_chat(a,&j);}if kind=="poll_vote"||kind=="poll"{let _=self.out.send(json!({"event":"pollChanged","account":a,"chat_id":chat_id(&j),"message_id":if kind=="poll"{id(s(&e,"id"))}else{id(s(&e,"target"))}}));}
    },
    "mute"=>{let j=self.canonical(a,s(&e,"jid"));let stamp=n(&e,"timestamp_ms");let old=self.vault.lock().unwrap().state.chats.get(a).and_then(|cs|cs.get(&j)).map(|c|n(c,"_mute_stamp")).unwrap_or(0);if stamp>=old{let end=if !b(&e,"muted"){0}else if n(&e,"until")==0{i32::MAX as i64}else{let until=n(&e,"until");if until>10_000_000_000{until/1000}else{until}};self.update_chat(a,&j,json!({"mute_end":end,"_mute_stamp":stamp.max(1)}));}},
    "pin"|"archive"|"chat_read"=>{let j=self.canonical(a,s(&e,"jid"));let fields=match s(&e,"t"){"pin"=>json!({"pinned":b(&e,"pinned")}),"archive"=>json!({"archived":b(&e,"archived")}),_=>json!({"unread":if b(&e,"read"){0}else{1},"marked_unread":!b(&e,"read")})};self.update_chat(a,&j,fields)},
@@ -1097,7 +1142,10 @@ impl Engine {
                 let source = self.jid(a, n(&r, "from_chat_id"))?;
                 let mut results = vec![];
                 for mid in array(&r, "message_ids") {
-                    let mut m = self.raw_message(a, &source, mid.as_i64().unwrap_or(0))?;
+                    let m = self.raw_message(a, &source, mid.as_i64().unwrap_or(0))?;
+                    if s(&m, "kind") == "revoke" {
+                        bail!("Deleted messages cannot be forwarded");
+                    }
                     let response = self
                         .network(
                             a,
@@ -1107,12 +1155,12 @@ impl Engine {
                             json!({"chat":jid,"blob":s(&m,"blob"),"text":s(&m,"text")}),
                         )
                         .await?;
-                    m["id"] = response["message_id"].clone();
-                    m["chat"] = json!(jid);
-                    m["from_me"] = json!(true);
-                    m["ts"] = json!(now() / 1000);
-                    self.apply_linked(a, json_with(&m, "t", json!("msg")));
-                    results.push(message(&m))
+                    let sent = s(&response, "message_id");
+                    if sent.is_empty() {
+                        bail!("Missing forwarded message ID");
+                    }
+                    self.apply_linked(a, forwarded(m, &jid, sent));
+                    results.push(message(&self.raw_message(a, &jid, id(sent))?))
                 }
                 Ok(json!({"@type":"messages","messages":results}))
             }
@@ -1149,10 +1197,32 @@ impl Engine {
         }
     }
 }
-fn json_with(v: &Value, key: &str, value: Value) -> Value {
-    let mut v = v.clone();
-    v[key] = value;
-    v
+// A forward is a fresh outgoing message. Only the content belongs to both chats.
+fn forwarded(mut m: Value, jid: &str, sent: &str) -> Value {
+    for key in [
+        "_id",
+        "_history",
+        "_receipt",
+        "_reactions",
+        "reactions",
+        "sender",
+        "push_name",
+        "edit_date",
+        "reply_to",
+        "mentions",
+        "_votes",
+        "_chosen",
+        "_poll_results",
+        "expiration",
+    ] {
+        m.as_object_mut().unwrap().remove(key);
+    }
+    m["t"] = json!("msg");
+    m["id"] = json!(sent);
+    m["chat"] = json!(jid);
+    m["from_me"] = json!(true);
+    m["ts"] = json!(now() / 1000);
+    m
 }
 
 #[cfg(test)]
@@ -1373,6 +1443,44 @@ for line in sys.stdin:
             json!({"t":"mute","jid":j,"muted":false,"timestamp_ms":300}),
         );
         assert_eq!(e.chat_value(a, j)["notification_settings"]["mute_for"], 0);
+        std::fs::remove_dir_all(&e.root).unwrap();
+    }
+    #[test]
+    fn forwarding_a_photo_does_not_copy_source_reactions_or_receipts() {
+        let e = Engine::fixture();
+        let original = json!({"id":"photo","_id":12,"kind":"image","_local":"photo.jpg",
+            "_receipt":"read","_history":true,"sender":"friend","reply_to":"another",
+            "reactions":[{"sender":"friend","emoji":"❤️"}],"_reactions":{"friend":{"emoji":"❤️"}}});
+        e.apply_linked("a", forwarded(original, "dest", "new"));
+        let m = e.raw_message("a", "dest", id("new")).unwrap();
+        assert_eq!(m["_local"], "photo.jpg");
+        assert!(m["_receipt"].is_null() && m["_reactions"].is_null() && m["reply_to"].is_null());
+        assert!(b(&m, "from_me") && !b(&m, "_history"));
+        std::fs::remove_dir_all(&e.root).unwrap();
+    }
+    #[test]
+    fn sparse_and_on_demand_history_preserve_settings_and_revocations() {
+        let e = Engine::fixture();
+        let j = "123@s.whatsapp.net";
+        let photo = json!({"id":"m","kind":"image","ts":1,"from_me":true});
+        e.apply_linked("a",json!({"t":"chat","jid":j,"pinned":2,"archived":true,"mute_end":-1,"unread":4,"messages":[photo]}));
+        e.apply_linked(
+            "a",
+            json!({"t":"msg","chat":j,"kind":"revoke","target":"m"}),
+        );
+        e.apply_linked(
+            "a",
+            json!({"t":"chat","jid":j,"mute_end":null,"pinned":null,"unread":null,"archived":null}),
+        );
+        e.apply_linked("a",json!({"t":"chat","jid":j,"sync_type":"ON_DEMAND","mute_end":0,"pinned":0,"unread":0,"archived":false,"messages":[photo,{"id":"older","kind":"text","ts":0}]}));
+        let chat = e.chat_value("a", j);
+        assert_eq!(chat["notification_settings"]["mute_for"], i32::MAX);
+        assert_eq!(chat["positions"][0]["is_pinned"], true);
+        assert_eq!(chat["positions"][0]["list"]["@type"], "chatListArchive");
+        assert_eq!(chat["unread_count"], 4);
+        let ms = e.messages("a", j);
+        assert_eq!(ms.len(), 2);
+        assert_eq!(ms[1]["kind"], "revoke");
         std::fs::remove_dir_all(&e.root).unwrap();
     }
     #[test]

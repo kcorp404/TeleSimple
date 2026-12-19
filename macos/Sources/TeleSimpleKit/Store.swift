@@ -276,6 +276,8 @@ import UserNotifications
     case "updateNewMessage", "updateMessageSendSucceeded", "updateMessageSendFailed":
       let m = Message(account: a, value: u["message"])
       let mk = "\(a):\(m.chat)"
+      // Keep unopened history in the Rust store. Opening a conversation pages it in.
+      if m.value["_raw"]["_history"].flag && selected != mk && messages[mk] == nil { return }
       let existed = messages[mk]?.contains { $0.id == m.id } ?? false
       if u["old_message_id"].integer != 0 {
         messages[mk]?.removeAll { $0.id == u["old_message_id"].integer }

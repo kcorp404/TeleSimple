@@ -200,6 +200,10 @@ pub fn merge_message(list: &mut Vec<Value>, mut incoming: Value) {
         return;
     }
     if let Some(old) = list.iter_mut().find(|m| s(m, "id") == s(&incoming, "id")) {
+        // Replaying an older history page must not restore revoked media.
+        if s(old, "kind") == "revoke" {
+            return;
+        }
         let incoming_reactions = incoming["_reactions"].clone();
         // A sent echo can be less complete than the local upload. Retain its identity and media.
         for key in [
