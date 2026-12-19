@@ -1,0 +1,28 @@
+name: Build experimental WhatsApp companion
+on:
+  push:
+    branches: [codex/portable-companion]
+    paths: ['native/wa-bridge/**', '.github/workflows/companion.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build and test linked device
+        working-directory: native/wa-bridge
+        env:
+          CARGO_PROFILE_RELEASE_LTO: 'false'
+          CARGO_PROFILE_RELEASE_OPT_LEVEL: '1'
+        run: |
+          cargo build --locked --release
+          cargo test --locked --release
+          ldd target/release/telesimple-wa
+          tar -czf companion-linux.tar.gz -C target/release telesimple-wa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: companion-linux-x64
+          path: native/wa-bridge/companion-linux.tar.gz

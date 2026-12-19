@@ -941,6 +941,7 @@ async fn run_command(client: Arc<Client>, cmd: Value) -> anyhow::Result<Value> {
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let db = args.iter().position(|a| a == "--db").and_then(|i| args.get(i + 1)).cloned().unwrap_or_else(|| "whatsapp.db".into());
+    let scheduler = args.iter().any(|a| a == "--scheduler");
     let phone = args.iter().position(|a| a == "--phone").and_then(|i| args.get(i + 1)).cloned();
     let language = args.iter().position(|a| a == "--lang").and_then(|i| args.get(i + 1)).cloned().unwrap_or_else(|| "en-US,en;q=0.9".into());
 
@@ -977,7 +978,18 @@ fn main() {
             .with_device_props(DevicePropsOverride::new()
                 .with_os(browser_os())
                 .with_platform_type(wa::device_props::PlatformType::CHROME))
-            .on_event(move |event, client| handle_event(event, client, out.clone(), conn.clone()));
+            .on_event(move |event, client| {
+                let out = out.clone();
+                let conn = conn.clone();
+                async move {
+                    // Keep incoming chat content, history and contacts out of the scheduler process.
+                    if !scheduler || matches!(&*event, Event::PairingQrCode(_) | Event::PairError(_) |
+                        Event::Connected(_) | Event::Disconnected(_) | Event::LoggedOut(_) |
+                        Event::StreamReplaced(_) | Event::TemporaryBan(_) | Event::ClientOutdated(_)) {
+                        handle_event(event, client, out, conn).await;
+                    }
+                }
+            });
         if let Some(p) = phone {
             builder = builder.with_pair_code(PairCodeOptions { phone_number: p, ..Default::default() });
         }
@@ -997,6 +1009,7 @@ fn main() {
         let mut lines = BufReader::new(tokio::io::stdin()).lines();
         while let Ok(Some(line)) = lines.next_line().await {
             let Ok(cmd) = serde_json::from_str::<Value>(&line) else { continue };
+            if scheduler && !matches!(s(&cmd, "cmd"), "send_text" | "logout") { continue; }
             let id = cmd.get("id").cloned().unwrap_or(Value::Null);
             let client = client.clone();
             let out = tx.clone();
