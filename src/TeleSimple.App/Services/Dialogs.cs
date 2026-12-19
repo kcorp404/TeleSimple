@@ -229,10 +229,12 @@ public static class Dialogs
     }
 
     /// <summary>Day + time picker (Telegram's schedule dialog offers the same two choices).</summary>
-    public static DateTime? PickDateTime(string title, DateTime initial)
+    public static DateTime? PickDateTime(string title, DateTime initial, Window? parent = null)
     {
         var d = new DialogWindow(title, 360);
-        d.AddText("The message will be sent automatically at the chosen time.");
+        if (parent != null) d.Owner = parent;
+        d.AddText(parent == null ? "The message will be sent automatically at the chosen time."
+            : $"Local time ({TimeZoneInfo.Local.DisplayName}). The companion can send up to 15 minutes late if it reconnects.");
         var row = new Grid { Margin = new Thickness(0, 8, 0, 0) };
         row.ColumnDefinitions.Add(new ColumnDefinition());
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(10) });
@@ -246,12 +248,13 @@ public static class Dialogs
         }
         days.SelectedIndex = Math.Clamp((initial.Date - today).Days, 0, 365);
         var times = new ComboBox();
-        for (var m = 0; m < 24 * 60; m += 15)
+        var step = parent == null ? 15 : 1;
+        for (var m = 0; m < 24 * 60; m += step)
         {
             var t = today.AddMinutes(m);
             times.Items.Add(new ComboBoxItem { Content = Formatting.Time(t), Tag = m });
         }
-        var rounded = (initial.Hour * 60 + initial.Minute + 14) / 15;
+        var rounded = (initial.Hour * 60 + initial.Minute + step - 1) / step;
         times.SelectedIndex = Math.Clamp(rounded, 0, times.Items.Count - 1);
         Grid.SetColumn(times, 2);
         row.Children.Add(days);

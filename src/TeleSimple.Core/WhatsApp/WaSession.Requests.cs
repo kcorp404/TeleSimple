@@ -309,6 +309,10 @@ public sealed partial class WaSession
             }
 
             // ---- sending
+            // Never silently downgrade a future send into an immediate one.
+            case TdApi.SendMessage { Options.SchedulingState: not null }:
+            case TdApi.SendMessageAlbum { Options.SchedulingState: not null }:
+                throw TdErrors.External("Use the cloud companion to schedule WhatsApp text messages.");
             case TdApi.SendMessage s:
                 return SendNew(s.ChatId, s.InputMessageContent, s.ReplyTo is TdApi.InputMessageReplyTo.InputMessageReplyToMessage sr ? sr.MessageId : 0);
             case TdApi.SendMessageAlbum a:

@@ -18,6 +18,7 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        if (CloudCompanion.Available) ProductLabel.Text = "TeleSimple · Companion preview";
         _chrome = new WindowChromeHelper(this, MaxButton);
         RestorePlacement();
         AppHost.Current.Theme.ThemeChanged += () => _chrome.ApplyFrame();

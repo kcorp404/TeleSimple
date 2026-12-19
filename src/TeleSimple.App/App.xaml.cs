@@ -28,6 +28,8 @@ public partial class App : Application
         _activateSignal = new EventWaitHandle(false, EventResetMode.AutoReset, $"TeleSimple.Activate.{user}");
         if (!first && Environment.GetEnvironmentVariable("TELESIMPLE_HOME") == null)
         {
+            if (CloudCompanion.Available)
+                MessageBox.Show("TeleSimple is already running. Quit it from the system tray before starting the companion preview. Both versions use the same local accounts.", "TeleSimple · Companion preview");
             _activateSignal.Set();
             Shutdown();
             return;

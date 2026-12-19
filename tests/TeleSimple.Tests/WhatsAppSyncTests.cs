@@ -32,6 +32,16 @@ public sealed class WhatsAppSyncTests : IAsyncLifetime
     private static object Reaction(string emoji, long ts = 100) => new { kind = "reaction", target = "photo", sender = "9@s.whatsapp.net", emoji, timestamp_ms = ts };
 
     [Fact]
+    public async Task Unsupported_future_sends_are_never_delivered_immediately()
+    {
+        History();
+        var options = new TeleSimple.Core.Telegram.SendOptions(ScheduleAt: DateTimeOffset.UtcNow.AddHours(1));
+        await Assert.ThrowsAsync<TeleSimple.Core.Telegram.TdRequestException>(() =>
+            _session.SendTextAsync(ChatId, new TdApi.FormattedText { Text = "Later", Entities = [] }, options: options));
+        Assert.Empty(await _session.GetHistoryAsync(ChatId, 0, 0, 50));
+    }
+
+    [Fact]
     public void App_state_mute_survives_late_history_and_stale_updates()
     {
         Emit(new { t = "mute", jid = Jid, muted = true, until = -1, timestamp_ms = 200L });

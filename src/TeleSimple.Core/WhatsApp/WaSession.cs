@@ -115,6 +115,13 @@ public sealed partial class WaSession : TdSession
     private string RequireJid(long chatId) =>
         JidOfChat(chatId) ?? throw TdErrors.External("That chat isn't available.", 404);
 
+    public (string Account, string Chat) CompanionAddress(long chatId)
+    {
+        if (_platform != Platform.WhatsApp || !_myJid.EndsWith("@s.whatsapp.net", StringComparison.Ordinal))
+            throw TdErrors.External("Connect your WhatsApp account first.");
+        return (_myJid, J(RequireJid(chatId)));
+    }
+
     private long MyUserId => _myJid.Length > 0 ? IdOf(_myJid) : 0;
 
     /// <summary>Normalised JID, with LIDs mapped to the person's phone-number JID once WhatsApp has told us.</summary>

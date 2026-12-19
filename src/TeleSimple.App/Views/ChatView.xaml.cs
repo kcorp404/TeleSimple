@@ -443,6 +443,11 @@ public partial class ChatView : UserControl
         menu.Items.Add(ShellView.Item(_vm.IsMuted ? "Unmute" : "Mute notifications", _vm.IsMuted ? Glyph.Volume : Glyph.Mute, () => _vm.ToggleMuteCommand.ExecuteAsync(null)));
         menu.Items.Add(ShellView.Item("Search", Glyph.Search, () => _vm.ToggleSearchCommand.Execute(null), "Ctrl+F"));
         menu.Items.Add(ShellView.Item("Select messages", Glyph.Select, () => { _vm.SelectionMode = true; }));
+        if (CloudCompanion.Available && session.Platform == Core.Accounts.Platform.WhatsApp)
+        {
+            var current = _vm;
+            menu.Items.Add(ShellView.Item("Scheduled messages & companion", Glyph.Clock, () => CompanionDialog.Show(current, false)));
+        }
         if (_vm.HasScheduled) menu.Items.Add(ShellView.Item("Scheduled messages", Glyph.Clock, () => ScheduledWindow.Show(_vm)));
         menu.Items.Add(ShellView.Item("Export chat as text", Glyph.Save, () => ChatExport.ExportAsync(_vm)));
         menu.Items.Add(new Separator());
@@ -570,7 +575,16 @@ public partial class ChatView : UserControl
     {
         if (_vm == null || !_vm.Composer.HasText) return;
         e.Handled = true;
-        if (_vm.Session.IsLinkedDevice) return; // silent, scheduled and when-online sends are Telegram features
+        if (_vm.Session.IsLinkedDevice)
+        {
+            if (!CloudCompanion.Available || _vm.Session.Platform != Core.Accounts.Platform.WhatsApp) return;
+            var current = _vm;
+            var cloud = new ContextMenu { PlacementTarget = SendButton, Placement = PlacementMode.Top };
+            cloud.Items.Add(ShellView.Item("Schedule via companion", Glyph.Calendar, () => CompanionDialog.Show(current, true)));
+            cloud.Items.Add(ShellView.Item("Scheduled messages", Glyph.Clock, () => CompanionDialog.Show(current, false)));
+            cloud.IsOpen = true;
+            return;
+        }
         var c = _vm.Composer;
         var menu = new ContextMenu { PlacementTarget = SendButton, Placement = PlacementMode.Top };
         menu.Items.Add(ShellView.Item("Send without sound", Glyph.Mute, () => c.SendSilentCommand.ExecuteAsync(null)));
