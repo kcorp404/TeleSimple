@@ -300,6 +300,29 @@ public sealed class StorageTests : IDisposable
     }
 
     [Fact]
+    public void Only_telegram_accounts_count_toward_the_telegram_limit()
+    {
+        var paths = new AppPaths(_root);
+        var registry = new AccountRegistry(paths);
+        registry.SetPlatform(0, Platform.WhatsApp);
+        var signal = registry.AddSlot(Platform.Signal);
+        for (var i = 0; i < 4; i++) registry.AddSlot(Platform.Telegram);
+
+        registry = new AccountRegistry(paths);
+        var error = Assert.Throws<InvalidOperationException>(() => registry.AddSlot(Platform.Telegram));
+        Assert.Contains("Telegram", error.Message);
+        Assert.Throws<InvalidOperationException>(() => registry.SetPlatform(signal.Slot, Platform.Telegram));
+        Assert.Equal(Platform.Signal, registry.Get(signal.Slot).Platform);
+        Assert.Equal(6, new AccountRegistry(paths).Accounts.Count);
+
+        registry.AddSlot(Platform.WhatsApp);
+        registry.AddSlot(Platform.Signal);
+        var removed = registry.Accounts.First(a => a.Platform == Platform.Telegram);
+        registry.Remove(removed.Slot);
+        Assert.Equal(removed.Slot, registry.AddSlot(Platform.Telegram).Slot);
+    }
+
+    [Fact]
     public void Log_redacts_phone_numbers()
     {
         Assert.Equal("code sent to [redacted]", Log.Redact("code sent to +44 7700 900123"));

@@ -310,7 +310,7 @@ public static class Dialogs
         var caption = d.AddInput("Add a caption…", composerText, multiline: true);
         Ext.SetAutoFocus(caption, true);
         var group = count > 1 ? d.AddCheck("Group items into an album", true) : null;
-        var compress = media ? d.AddCheck("Compress images and videos", !asFiles) : null;
+        var sendAsDocument = media ? d.AddCheck("Send as document", asFiles) : null;
         d.AddButton("Cancel", "Btn.Ghost", isCancel: true, result: false);
         d.AddButton("Send", "Btn.Primary", isDefault: false, result: true);
         caption.PreviewKeyDown += (_, e) =>
@@ -318,7 +318,8 @@ public static class Dialogs
             if (e.Key == Key.Enter && Keyboard.Modifiers == ModifierKeys.None) { d.DialogResult = true; e.Handled = true; }
         };
         if (d.ShowDialog() != true) return null;
-        return new AttachmentResult(caption.Text, group?.IsChecked == true, compress == null || compress.IsChecked != true, composerText.Length > 0 && caption.Text == composerText);
+        return new AttachmentResult(caption.Text, group?.IsChecked == true, sendAsDocument?.IsChecked ?? true,
+            composerText.Length > 0 && caption.Text == composerText);
     }
 
     private static async Task LoadThumb(Image img, string path)

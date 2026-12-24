@@ -22,6 +22,9 @@
                 <TextBlock Text="{Binding Heading}" Style="{StaticResource Text.Display}" Margin="0,22,0,8" />
                 <TextBlock Text="{Binding Intro}" Style="{StaticResource Text.Muted}" TextWrapping="Wrap" TextTrimming="None" LineHeight="21" />
 
+                <TextBlock Text="{Binding Error}" Foreground="{DynamicResource Danger}" TextWrapping="Wrap" Margin="0,12,0,0"
+                           Visibility="{Binding Error, Converter={StaticResource Vis}}" />
+
                 <Button Style="{StaticResource Choice}" Margin="0,24,0,0" Command="{Binding ChooseTelegramCommand}" AutomationProperties.Name="Telegram account">
                     <Grid>
                         <Grid.ColumnDefinitions>
@@ -84,15 +87,13 @@
                     </Grid>
                 </Button>
 
-                <TextBlock Text="{Binding Error}" Foreground="{DynamicResource Danger}" TextWrapping="Wrap" Margin="0,12,0,0"
-                           Visibility="{Binding Error, Converter={StaticResource Vis}}" />
                 <ProgressBar IsIndeterminate="True" Margin="0,14,0,0" Visibility="{Binding Busy, Converter={StaticResource Vis}, ConverterParameter=hidden}" />
 
                 <Button Style="{StaticResource Btn.Ghost}" Content="Cancel" HorizontalAlignment="Left" Margin="0,8,0,0" Command="{Binding CancelCommand}"
                         Visibility="{Binding IsAdditional, Converter={StaticResource Vis}}" />
 
                 <TextBlock Style="{StaticResource Text.Caption}" TextWrapping="Wrap" Margin="0,24,0,0" LineHeight="18"
-                           Text="Each account keeps its own chats, settings and local data. You can add up to four and switch between them from the account button. TeleSimple has no servers, analytics or telemetry; it isn't affiliated with Telegram, WhatsApp or Signal." />
+                           Text="Each account keeps its own chats, settings and local data. Use the account button to switch between them. TeleSimple has no servers, analytics or telemetry. It isn't affiliated with Telegram, WhatsApp or Signal." />
             </StackPanel>
         </Grid>
     </ScrollViewer>

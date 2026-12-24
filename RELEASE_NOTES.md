@@ -1,3 +1,8 @@
+# TeleSimple Windows 0.9.0-beta.12
+
+- Choose **Send as document** in the photo and video preview to send the selected items as files.
+- Add account now opens the service picker even when you already have several accounts.
+
 # TeleSimple Windows 0.9.0-beta.11
 
 - Photos, videos, animations, round videos and PDFs open in the same resizable viewer. F11 switches to full screen. Escape returns to the window, then closes it.

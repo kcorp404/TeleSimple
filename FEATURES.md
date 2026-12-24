@@ -21,7 +21,7 @@ Legend:
 | Wrong DB key → error screen with "reset local data" (no silent data loss) | ✅ tests |
 | Session persistence across launches | ✅ (signed-in, many restarts) |
 | Network change → `setNetworkType`; connection state shown in title bar | 🟡 |
-| Multiple accounts (up to 4), switching, add/cancel account | 🟡 |
+| Multiple accounts, switching, add/cancel account | 🟡 |
 | Single instance (second launch restores window), tray, close-to-tray | ✅ |
 | Start minimised, launch at startup | 🟡 |
 | Custom Windows 11 title bar, snap layouts on maximise, DWM dark frame, per-monitor DPI v2 | ✅ observed (snap flyout 🟡) |

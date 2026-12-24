@@ -24,7 +24,7 @@ public sealed class AccountInfo
 /// </summary>
 public sealed class AccountRegistry
 {
-    public const int MaxAccounts = 4; // matches Telegram's own multi-account limit
+    private const int MaxTelegramAccounts = 4;
     private readonly AppPaths _paths;
     private readonly List<AccountInfo> _accounts;
 
@@ -39,11 +39,18 @@ public sealed class AccountRegistry
 
     public AccountInfo Get(int slot) => _accounts.FirstOrDefault(a => a.Slot == slot) ?? _accounts[0];
 
+    private void CheckAccountLimit(Platform platform)
+    {
+        if (platform == Platform.Telegram && _accounts.Count(a => a.Platform == Platform.Telegram) >= MaxTelegramAccounts)
+            throw new InvalidOperationException($"You can have up to {MaxTelegramAccounts} Telegram accounts in TeleSimple.");
+    }
+
     public AccountInfo AddSlot(Platform platform = Platform.Telegram)
     {
-        if (_accounts.Count >= MaxAccounts)
-            throw new InvalidOperationException($"TeleSimple supports up to {MaxAccounts} accounts.");
-        var slot = Enumerable.Range(0, 64).First(i => _accounts.All(a => a.Slot != i));
+        CheckAccountLimit(platform);
+        var usedSlots = _accounts.Select(a => a.Slot).ToHashSet();
+        var slot = 0;
+        while (usedSlots.Contains(slot)) slot++;
         var info = new AccountInfo { Slot = slot, Platform = platform };
         _accounts.Add(info);
         Save();
@@ -55,6 +62,7 @@ public sealed class AccountRegistry
     {
         var a = Get(slot);
         if (a.Platform == platform) return;
+        CheckAccountLimit(platform);
         a.Platform = platform;
         Save();
     }

@@ -43,11 +43,6 @@ public sealed partial class PlatformChoiceViewModel(bool isAdditional) : Observa
     {
         if (Busy) return;
         var host = AppHost.Current;
-        if (IsAdditional && host.Accounts.Accounts.Count >= AccountRegistry.MaxAccounts)
-        {
-            Error = $"TeleSimple supports up to {AccountRegistry.MaxAccounts} accounts.";
-            return;
-        }
         Busy = true;
         Error = null;
         try

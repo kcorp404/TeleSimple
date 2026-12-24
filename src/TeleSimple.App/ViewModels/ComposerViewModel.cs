@@ -411,7 +411,7 @@ public sealed partial class ComposerViewModel : ObservableObject, IDisposable
         await SendFilesWithPreviewAsync(dlg.FileNames, asFiles);
     }
 
-    /// <summary>Shows the attachment preview (caption, grouping, compression) and sends.</summary>
+    /// <summary>Shows the attachment preview (caption, grouping, document mode) and sends.</summary>
     public async Task SendFilesWithPreviewAsync(IReadOnlyList<string> paths, bool asFiles)
     {
         var files = paths.Where(File.Exists).ToList();

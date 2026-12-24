@@ -689,16 +689,7 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
     }
 
     [RelayCommand]
-    private async Task AddAccount()
-    {
-        if (AppHost.Current.Accounts.Accounts.Count >= AccountRegistry.MaxAccounts)
-        {
-            MainViewModel.Notify($"TeleSimple supports up to {AccountRegistry.MaxAccounts} accounts.", true);
-            return;
-        }
-        MainViewModel.Instance.ShowAddAccount();
-        await Task.CompletedTask;
-    }
+    private void AddAccount() => MainViewModel.Instance.ShowAddAccount();
 
     public void Dispose()
     {
