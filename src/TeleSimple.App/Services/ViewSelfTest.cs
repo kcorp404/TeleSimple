@@ -49,7 +49,7 @@ public static class ViewSelfTest
             try
             {
                 var chat = new Views.ChatView();
-                foreach (var key in new[] { "MessageTemplate", "ServiceTemplate", "Body.Text", "Body.Media", "Body.Album", "Body.Document", "Body.Voice", "Body.Location", "Body.Contact", "Body.Poll", "Body.Call", "Body.Unsupported", "MediaTile", "DocumentRow", "VoiceRow", "MetaTemplate", "MetaOverlayTemplate" })
+                foreach (var key in new[] { "MessageTemplate", "ServiceTemplate", "Body.Text", "Body.Media", "Body.Album", "Body.Gallery", "Body.Document", "Body.Voice", "Body.Location", "Body.Contact", "Body.Poll", "Body.Call", "Body.Unsupported", "MediaTile", "DocumentRow", "VoiceRow", "MetaTemplate", "MetaOverlayTemplate" })
                 {
                     if (chat.FindResource(key) is DataTemplate t) _ = t.LoadContent();
                 }

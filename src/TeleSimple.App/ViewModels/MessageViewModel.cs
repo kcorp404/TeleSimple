@@ -23,7 +23,7 @@ public sealed class UnreadSeparatorItem : TimelineItem
     public override string ToString() => Text;
 }
 
-public enum MessageKind { Text, Photo, Video, Animation, Sticker, VideoNote, Document, Audio, Voice, Album, Location, Contact, Poll, Call, Service, Dice, Unsupported }
+public enum MessageKind { Text, Photo, Video, Animation, Sticker, VideoNote, Document, Audio, Voice, Album, Gallery, Location, Contact, Poll, Call, Service, Dice, Unsupported }
 
 /// <summary>
 /// One bubble in the timeline. Albums (several TDLib messages sharing media_album_id) are a single
@@ -41,6 +41,12 @@ public sealed partial class MessageViewModel : TimelineItem
     public long Id => Message.Id;
     public long ChatId => Message.ChatId;
     public long AlbumId => Message.MediaAlbumId;
+    public bool IsGallery => _messages.Count > 1 && AlbumId == 0;
+    public string GalleryTitle => $"View all {_messages.Count} photos";
+    public string? GalleryOverflow => _messages.Count > 4 ? $"+{_messages.Count - 4}" : null;
+    public bool CanSaveGallery => !_chat.IsProtected;
+    public bool AutoLoadPhotos => AutoDownloadAllowed(Message.Content);
+    public event Action? GalleryChanged;
     public DateTime LocalDate => DateTimeOffset.FromUnixTimeSeconds(Message.Date).LocalDateTime;
     public bool IsOutgoing => Message.IsOutgoing && !Message.IsChannelPost;
     public bool IsChannelPost => Message.IsChannelPost;
@@ -129,9 +135,15 @@ public sealed partial class MessageViewModel : TimelineItem
     {
         if (Contains(m.Id)) return;
         _messages.Add(m);
+        if (m.Id < _messages[^2].Id) _messages.Sort((a, b) => a.Id.CompareTo(b.Id));
+        RebuildAlbum();
+    }
+
+    internal void AddGalleryPhotos(List<TdApi.Message> photos)
+    {
+        _messages.AddRange(photos);
         _messages.Sort((a, b) => a.Id.CompareTo(b.Id));
-        Message = _messages.FirstOrDefault(x => MessagePreview.Caption(x.Content) is { Length: > 0 }) ?? _messages[^1];
-        Build();
+        RebuildAlbum();
     }
 
     public void Replace(long oldId, TdApi.Message m)
@@ -140,18 +152,24 @@ public sealed partial class MessageViewModel : TimelineItem
         if (i < 0) return;
         _messages[i] = m;
         _messages.Sort((a, b) => a.Id.CompareTo(b.Id));
-        Message = _messages.Count == 1 ? m : _messages.FirstOrDefault(x => MessagePreview.Caption(x.Content) is { Length: > 0 }) ?? _messages[^1];
-        Build();
+        RebuildAlbum();
     }
 
     /// <summary>Removes one message; returns true when the bubble is now empty.</summary>
     public bool Remove(long id)
     {
         _messages.RemoveAll(m => m.Id == id);
-        if (_messages.Count == 0) return true;
-        Message = _messages.FirstOrDefault(x => MessagePreview.Caption(x.Content) is { Length: > 0 }) ?? _messages[^1];
-        Build();
+        if (_messages.Count == 0) { GalleryChanged?.Invoke(); return true; }
+        RebuildAlbum();
         return false;
+    }
+
+    private void RebuildAlbum()
+    {
+        Message = IsGallery ? _messages[^1] :
+            _messages.FirstOrDefault(x => MessagePreview.Caption(x.Content) is { Length: > 0 }) ?? _messages[^1];
+        Build();
+        GalleryChanged?.Invoke();
     }
 
     public void UpdateContent(long id, TdApi.MessageContent content)
@@ -160,6 +178,7 @@ public sealed partial class MessageViewModel : TimelineItem
         if (m == null) return;
         m.Content = content;
         Build();
+        GalleryChanged?.Invoke();
     }
 
     public void UpdateEdited(long id, int editDate)
@@ -176,6 +195,7 @@ public sealed partial class MessageViewModel : TimelineItem
         if (m == null) return;
         m.InteractionInfo = info;
         BuildInteraction();
+        if (IsGallery) GalleryChanged?.Invoke();
     }
 
     public void SetPinned(long id, bool pinned)
@@ -303,6 +323,25 @@ public sealed partial class MessageViewModel : TimelineItem
         Media = null;
         Document = null;
         IsJumbo = false;
+        if (IsGallery)
+        {
+            Kind = MessageKind.Gallery;
+            // Only the cover participates in chat layout and automatic downloads.
+            var cover = _messages.Take(4).ToArray();
+            if (!AlbumItems.Select(x => x.MessageId).SequenceEqual(cover.Select(x => x.Id)))
+            {
+                var previous = AlbumItems.ToDictionary(x => x.MessageId);
+                AlbumItems.Clear();
+                foreach (var x in cover)
+                    AlbumItems.Add(previous.GetValueOrDefault(x.Id) ??
+                        new MediaModel(_session, x.ChatId, x.Id, MediaKind.Photo, x.Content, AutoLoadPhotos));
+                LayoutAlbum();
+            }
+            Text = _messages.Select(x => CaptionOf(x.Content)).FirstOrDefault(c => c?.Text?.Length > 0);
+            OnPropertyChanged(nameof(GalleryTitle));
+            OnPropertyChanged(nameof(GalleryOverflow));
+            return;
+        }
         AlbumItems.Clear();
         AlbumDocuments.Clear();
         LinkSite = LinkTitle = LinkDescription = LinkUrl = null;
@@ -483,7 +522,8 @@ public sealed partial class MessageViewModel : TimelineItem
 
     private void BuildInteraction()
     {
-        var info = Message.InteractionInfo;
+        // Each gallery photo has its own reactions, shown on its tile in the grid.
+        var info = IsGallery ? null : Message.InteractionInfo;
         ViewsText = IsChannelPost && info?.ViewCount > 0 ? Formatting.Count(info.ViewCount) : null;
         var reactions = info?.Reactions?.Reactions ?? [];
         // Update in place to avoid flicker.

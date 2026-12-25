@@ -59,6 +59,48 @@ public sealed class WhatsAppSyncTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Gallery_finishes_a_large_batch_across_history_pages_in_both_directions()
+    {
+        var noon = new DateTimeOffset(DateTime.Today.AddHours(12)).ToUnixTimeSeconds();
+        object Image(int index) => new { id = $"photo{index}", kind = "image", sender = "5@s.whatsapp.net",
+            ts = noon + index, width = 50, height = 50 };
+        History([Image(-2), new { id = "break", kind = "text", text = "Trip", ts = noon - 1 },
+            .. Enumerable.Range(0, 260).Select(Image), Image(400)]);
+        var all = await _session.GetHistoryAsync(ChatId, 0, 0, 300);
+        Assert.Equal(263, all.Count);
+        var page = await _session.GetHistoryAsync(ChatId, all[130].Id, -25, 50);
+        var gallery = await PhotoGallery.CompleteAsync(_session, page);
+        Assert.Equal(all.Skip(1).Take(260).Select(m => m.Id), gallery.Select(m => m.Id));
+    }
+
+    [Fact]
+    public async Task Gallery_respects_sender_direction_time_day_and_private_photos()
+    {
+        History([Photo("one"), Photo("two")]);
+        var messages = await _session.GetHistoryAsync(ChatId, 0, 0, 2);
+        var a = messages[0];
+        var b = messages[1];
+        a.Date = (int)new DateTimeOffset(DateTime.Today.AddHours(12)).ToUnixTimeSeconds();
+        b.Date = a.Date + 120;
+        Assert.True(PhotoGallery.CanJoin(a, b));
+        b.Date++;
+        Assert.False(PhotoGallery.CanJoin(a, b));
+        b.Date = (int)new DateTimeOffset(DateTime.Today).ToUnixTimeSeconds();
+        a.Date = b.Date - 1;
+        Assert.False(PhotoGallery.CanJoin(a, b));
+        a.Date = b.Date;
+        b.IsOutgoing = !a.IsOutgoing;
+        Assert.False(PhotoGallery.CanJoin(a, b));
+        b.IsOutgoing = a.IsOutgoing;
+        b.SenderId = new TdApi.MessageSender.MessageSenderUser { UserId = 999 };
+        Assert.False(PhotoGallery.CanJoin(a, b));
+        b.SenderId = a.SenderId;
+        Assert.True(PhotoGallery.CanJoin(a, b));
+        ((TdApi.MessageContent.MessagePhoto)b.Content).HasSpoiler = true;
+        Assert.False(PhotoGallery.CanJoin(a, b));
+    }
+
+    [Fact]
     public async Task Gallery_search_includes_anchor_and_newer_items_without_repeating_older_pages()
     {
         History([Photo("one"), Photo("two"), Photo("three"), Photo("four"), Photo("five")]);

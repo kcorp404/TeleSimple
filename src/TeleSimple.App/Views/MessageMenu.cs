@@ -20,9 +20,26 @@ namespace TeleSimple.Views;
 /// </summary>
 public static class MessageMenu
 {
-    public static async Task<ContextMenu?> BuildAsync(ChatViewModel chat, MessageViewModel m, DependencyObject? source)
+    public static async Task<ContextMenu?> BuildAsync(ChatViewModel chat, MessageViewModel m, DependencyObject? source, bool fromGallery = false)
     {
         var session = chat.Session;
+        var target = source is FrameworkElement element ? element.DataContext : null;
+        var gallery = m.IsGallery ? m : null;
+        if (gallery != null)
+        {
+            if (target is not MediaModel tile)
+            {
+                var actions = new ContextMenu();
+                actions.Items.Add(ShellView.Item(gallery.GalleryTitle, Glyph.Image, () => MediaViewer.OpenGallery(chat, gallery)));
+                if (gallery.CanSaveGallery)
+                    actions.Items.Add(ShellView.Item("Save all images…", Glyph.Save, () => MediaViewer.OpenGallery(chat, gallery, save: true)));
+                actions.Items.Add(ShellView.Item("Select gallery", Glyph.Select, () => chat.ToggleSelect(gallery)));
+                return actions;
+            }
+            var photo = gallery.Messages.FirstOrDefault(x => x.Id == tile.MessageId);
+            if (photo == null) return null;
+            m = new MessageViewModel(session, chat, photo);
+        }
         TdApi.MessageProperties props;
         try { props = await session.GetMessagePropertiesAsync(m.ChatId, m.Id); }
         catch (TdRequestException ex) { MainViewModel.Notify(ex.Message, true); return null; }
@@ -74,7 +91,6 @@ public static class MessageMenu
             catch (TdRequestException) { /* reactions unavailable in this chat */ }
         }
 
-        var target = source is FrameworkElement element ? element.DataContext : null;
         var selectedId = target switch
         {
             MediaModel media => media.MessageId,
@@ -82,8 +98,12 @@ public static class MessageMenu
             _ => m.Id
         };
         var attachment = m.Messages.FirstOrDefault(x => x.Id == selectedId) ?? m.Message;
-        if (PreviewItem.From(attachment) is { } preview)
-            menu.Items.Add(ShellView.Item("Preview", preview.Icon, () => MediaViewer.Open(chat, attachment)));
+        if (!fromGallery && PreviewItem.From(attachment) is { } preview)
+            menu.Items.Add(ShellView.Item("Preview", preview.Icon, () =>
+            {
+                if (gallery != null) MediaViewer.OpenGallery(chat, gallery, attachment.Id);
+                else MediaViewer.Open(chat, attachment);
+            }));
         if (m.IsScheduled)
         {
             menu.Items.Add(ShellView.Item("Send now", Glyph.Send, () => MainViewModel.Try(() => session.SendScheduledNowAsync(m.ChatId, m.Id))));
@@ -107,11 +127,14 @@ public static class MessageMenu
             menu.Items.Add(ShellView.Item(m.IsPinned ? "Unpin" : "Pin", m.IsPinned ? Glyph.Unpin : Glyph.Pin, () => TogglePinAsync(chat, m)));
         if (props.CanBeForwarded && !protectedContent)
             menu.Items.Add(ShellView.Item("Forward", Glyph.Forward, () => Forwarding.ForwardAsync(session, m.ChatId, m.Messages.Select(x => x.Id).ToArray())));
-        menu.Items.Add(ShellView.Item("Select", Glyph.Select, () => chat.ToggleSelect(m)));
+        if (!fromGallery)
+            menu.Items.Add(ShellView.Item(gallery == null ? "Select" : "Select gallery", Glyph.Select, () => chat.ToggleSelect(gallery ?? m)));
         if (m.Text?.Text is { Length: > 0 } && !protectedContent && !session.IsLinkedDevice) // Telegram's translation service
             menu.Items.Add(ShellView.Item("Translate", Glyph.Translate, () => TranslateAsync(chat, m)));
 
         // File actions
+        if (gallery != null && gallery.CanSaveGallery)
+            menu.Items.Add(ShellView.Item("Save all images…", Glyph.Save, () => MediaViewer.OpenGallery(chat, gallery, save: true)));
         var transfer = target switch
         {
             MediaModel media => media.Main,

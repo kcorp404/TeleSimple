@@ -135,6 +135,24 @@ public static class SafeFiles
         return target;
     }
 
+    public static void SaveGalleryPhoto(string source, string folder, long messageId)
+    {
+        var extension = Path.GetExtension(source).ToLowerInvariant();
+        if (extension is not (".jpg" or ".jpeg" or ".png" or ".webp" or ".bmp" or ".gif" or ".heic" or ".avif"))
+            extension = ".jpg";
+        var target = Path.Combine(folder, $"Photo_{messageId}{extension}");
+        var partial = Path.Combine(folder, $".{Guid.NewGuid():N}.part");
+        try
+        {
+            File.Copy(source, partial);
+            File.Move(partial, Unique(target));
+        }
+        finally
+        {
+            if (File.Exists(partial)) File.Delete(partial);
+        }
+    }
+
     public static string SanitizeName(string name)
     {
         foreach (var c in Path.GetInvalidFileNameChars()) name = name.Replace(c, '_');

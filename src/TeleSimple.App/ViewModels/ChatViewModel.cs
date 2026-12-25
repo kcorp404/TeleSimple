@@ -8,6 +8,7 @@ using TdLib;
 using TeleSimple.Core;
 using TeleSimple.Core.Diagnostics;
 using TeleSimple.Core.Telegram;
+using TeleSimple.Core.WhatsApp;
 using TeleSimple.Services;
 
 namespace TeleSimple.ViewModels;
@@ -246,7 +247,7 @@ public sealed partial class ChatViewModel : ObservableObject, IDisposable
                 anchorUnread = true;
             }
 
-            var page = await _session.GetHistoryAsync(ChatId, from, offset, PageSize);
+            var page = await TimelinePageAsync(from, offset);
             if (_disposed) return;
             var messages = page.ToList();
             // TDLib may answer from its local cache first with very few messages; keep paging.
@@ -254,14 +255,14 @@ public sealed partial class ChatViewModel : ObservableObject, IDisposable
             {
                 var oldest = messages.Count > 0 ? messages.Min(m => m.Id) : 0;
                 if (oldest == 0 && from == 0 && messages.Count > 0) break;
-                var more = await _session.GetHistoryAsync(ChatId, oldest, 0, PageSize);
+                var more = await TimelinePageAsync(oldest, 0);
                 if (_disposed) return;
                 var fresh = more.Where(m => messages.All(x => x.Id != m.Id)).ToList();
                 if (fresh.Count == 0) { _hasOlder = more.Count > 0; break; }
                 messages.AddRange(fresh);
             }
 
-            foreach (var m in messages.OrderByDescending(m => m.Id)) AppendOlder(m);
+            InsertHistory(messages.OrderByDescending(m => m.Id).ToArray(), older: true);
             var newest = messages.Count > 0 ? messages.Max(m => m.Id) : 0;
             _hasNewer = (anchorUnread || aroundMessageId != 0) && chat.LastMessage != null && newest < chat.LastMessage.Id;
 
@@ -306,6 +307,15 @@ public sealed partial class ChatViewModel : ObservableObject, IDisposable
         });
     }
 
+    private async Task<IReadOnlyList<TdApi.Message>> TimelinePageAsync(long from, int offset)
+    {
+        var page = await _session.GetHistoryAsync(ChatId, from, offset, PageSize);
+        // An ordinary page overlaps the already loaded timeline at its anchor.
+        // Only a jump into the middle of a chat needs both ends completed.
+        return _session is WaSession wa ? await PhotoGallery.CompleteAsync(wa, page,
+            includeNewer: offset < 0, includeOlder: offset > 1 - PageSize) : page;
+    }
+
     public async Task LoadOlderAsync()
     {
         if (_loadingOlder || !_hasOlder || IsLoading) return;
@@ -314,11 +324,11 @@ public sealed partial class ChatViewModel : ObservableObject, IDisposable
         _loadingOlder = true;
         try
         {
-            var page = await _session.GetHistoryAsync(ChatId, oldest.Messages.Min(m => m.Id), 0, PageSize);
+            var page = await TimelinePageAsync(oldest.Messages.Min(m => m.Id), 0);
             if (_disposed) return;
             var fresh = page.Where(m => !_byId.ContainsKey(m.Id)).OrderByDescending(m => m.Id).ToList();
             if (fresh.Count == 0) _hasOlder = false;
-            foreach (var m in fresh) AppendOlder(m);
+            InsertHistory(fresh, older: true);
         }
         catch (TdRequestException ex)
         {
@@ -339,11 +349,11 @@ public sealed partial class ChatViewModel : ObservableObject, IDisposable
         try
         {
             var newestId = newest.Messages.Max(m => m.Id);
-            var page = await _session.GetHistoryAsync(ChatId, newestId, -(PageSize - 1), PageSize);
+            var page = await TimelinePageAsync(newestId, -(PageSize - 1));
             if (_disposed) return;
             var fresh = page.Where(m => m.Id > newestId && !_byId.ContainsKey(m.Id)).OrderBy(m => m.Id).ToList();
             if (fresh.Count == 0) _hasNewer = false;
-            foreach (var m in fresh) InsertNewest(m, fromHistory: true);
+            InsertHistory(fresh, older: false);
             var last = Chat?.LastMessage?.Id ?? 0;
             if (fresh.Count > 0 && fresh.Max(m => m.Id) >= last) _hasNewer = false;
         }
@@ -424,6 +434,30 @@ public sealed partial class ChatViewModel : ObservableObject, IDisposable
         return vm;
     }
 
+    // Pages arrive in insertion order. Build the cover once for a whole run instead
+    // of recreating it for every photo as we walk back through a long history.
+    private void InsertHistory(IReadOnlyList<TdApi.Message> page, bool older)
+    {
+        for (var i = 0; i < page.Count; i++)
+        {
+            var first = page[i];
+            if (_byId.ContainsKey(first.Id)) continue;
+            if (older) AppendOlder(first);
+            else InsertNewest(first, fromHistory: true);
+            if (_session.Platform != Core.Accounts.Platform.WhatsApp) continue;
+
+            var bubble = _byId[first.Id];
+            List<TdApi.Message>? rest = null;
+            while (i + 1 < page.Count && !_byId.ContainsKey(page[i + 1].Id) && PhotoGallery.CanJoin(page[i], page[i + 1]))
+            {
+                var next = page[++i];
+                (rest ??= []).Add(next);
+                _byId[next.Id] = bubble;
+            }
+            if (rest != null) bubble.AddGalleryPhotos(rest);
+        }
+    }
+
     /// <summary>Appends an older message at the end (top of the visual list), keeping date separators correct.</summary>
     private void AppendOlder(TdApi.Message m)
     {
@@ -433,7 +467,7 @@ public sealed partial class ChatViewModel : ObservableObject, IDisposable
         var lastMsg = OldestMessage();
 
         // Same album as the current oldest bubble → merge.
-        if (m.MediaAlbumId != 0 && lastMsg != null && lastMsg.AlbumId == m.MediaAlbumId)
+        if (lastMsg != null && CanMerge(lastMsg, m, older: true))
         {
             lastMsg.AddToAlbum(m);
             _byId[m.Id] = lastMsg;
@@ -447,16 +481,22 @@ public sealed partial class ChatViewModel : ObservableObject, IDisposable
         UpdateGroupingAround(Items.Count - 2);
     }
 
+    private bool CanMerge(MessageViewModel bubble, TdApi.Message message, bool older) =>
+        message.MediaAlbumId != 0 ? bubble.AlbumId == message.MediaAlbumId :
+        _session.Platform == Core.Accounts.Platform.WhatsApp &&
+        PhotoGallery.CanJoin(older ? bubble.Messages[0] : bubble.Messages[^1], message);
+
     /// <summary>Inserts a newer message at index 0 (bottom of the visual list).</summary>
     private void InsertNewest(TdApi.Message m, bool fromHistory = false)
     {
         if (_byId.ContainsKey(m.Id)) return;
         var day = DateTimeOffset.FromUnixTimeSeconds(m.Date).LocalDateTime.Date;
         var newest = NewestMessage();
-        if (m.MediaAlbumId != 0 && newest != null && newest.AlbumId == m.MediaAlbumId)
+        if (newest != null && CanMerge(newest, m, older: false))
         {
             newest.AddToAlbum(m);
             _byId[m.Id] = newest;
+            if (!fromHistory && newest.IsGallery) GalleryExtended?.Invoke(newest, m.Id);
             return;
         }
         var insertAt = 0;
@@ -542,6 +582,9 @@ public sealed partial class ChatViewModel : ObservableObject, IDisposable
         foreach (var m in vm.Messages) _seen.Add(m.Id);
     }
 
+    public event Action<MessageViewModel, long>? GalleryExtended;
+    public void MarkSeen(long messageId) => _seen.Add(messageId);
+
     private void FlushViews()
     {
         if (_seen.Count == 0 || !App.IsWindowActive) return;
@@ -597,7 +640,13 @@ public sealed partial class ChatViewModel : ObservableObject, IDisposable
     private void OnContentChanged(long chatId, long id, TdApi.MessageContent content)
     {
         if (chatId != ChatId) return;
-        AppHost.Current.Post(() => FindLoaded(id)?.UpdateContent(id, content));
+        AppHost.Current.Post(() =>
+        {
+            var vm = FindLoaded(id);
+            if (vm?.IsGallery == true && content is not TdApi.MessageContent.MessagePhoto)
+                RemoveMessage(id);
+            else vm?.UpdateContent(id, content);
+        });
     }
 
     private void OnEdited(long chatId, long id, int editDate)

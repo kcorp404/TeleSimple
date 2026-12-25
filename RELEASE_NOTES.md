@@ -1,3 +1,9 @@
+# TeleSimple Windows 0.9.0-beta.13
+
+- Consecutive WhatsApp photos from the same sender now share one gallery in chat. Photos stay together across history pages when they arrive up to two minutes apart on the same day.
+- Choose **View all** to browse the grid. Open a photo, use the arrow keys to move through the batch, and press Esc to return to the grid.
+- **Save all images** saves the gallery to a folder you choose. Existing files are preserved. You can cancel, resume or retry just the missing photos while the viewer stays open.
+
 # TeleSimple Windows 0.9.0-beta.12
 
 - Choose **Send as document** in the photo and video preview to send the selected items as files.

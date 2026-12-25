@@ -57,6 +57,37 @@
                 </StackPanel>
             </DataTemplate>
 
+            <DataTemplate x:Key="Body.Gallery" DataType="{x:Type vm:MessageViewModel}">
+                <StackPanel MaxWidth="404">
+                    <Grid Margin="-6,0,-6,0" HorizontalAlignment="Left">
+                        <ItemsControl ItemsSource="{Binding AlbumItems}" Width="404">
+                            <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate><ContentPresenter Content="{Binding}" ContentTemplate="{StaticResource MediaTile}" Margin="1" /></DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <Button Style="{StaticResource Btn.Base}" Width="199" Height="169" HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                                Margin="0,0,3,1" Background="#99090F16" Foreground="White" FontSize="32" FontWeight="SemiBold"
+                                ui:Ext.CornerRadius="10" ui:Ext.HoverBackground="#B5090F16" ui:Ext.PressedBackground="#CC090F16"
+                                Content="{Binding GalleryOverflow}" ToolTip="{Binding GalleryTitle}"
+                                Visibility="{Binding GalleryOverflow, Converter={StaticResource Vis}}" Click="Gallery_Click" Tag="gallery" />
+                    </Grid>
+                    <DockPanel Margin="0,5,0,0" LastChildFill="False">
+                        <Button DockPanel.Dock="Left" Content="{Binding GalleryTitle}" Style="{StaticResource Btn.Link}" Padding="4,6"
+                                Tag="gallery" Click="Gallery_Click"/>
+                        <Button DockPanel.Dock="Right" Style="{StaticResource Btn.Link}" Padding="6,6" Tag="save-gallery"
+                                Click="Gallery_Click" Visibility="{Binding CanSaveGallery, Converter={StaticResource Vis}}">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="&#xE896;" FontFamily="{StaticResource IconFont}" VerticalAlignment="Center" Margin="0,0,7,0"/>
+                                <TextBlock Text="Save all"/>
+                            </StackPanel>
+                        </Button>
+                    </DockPanel>
+                    <ContentPresenter Content="{Binding}" ContentTemplate="{StaticResource Body.Caption}" />
+                    <Border Height="14" Visibility="{Binding Text.Text, Converter={StaticResource NotVis}, FallbackValue=Visible}" />
+                </StackPanel>
+            </DataTemplate>
+
             <DataTemplate x:Key="Body.Document" DataType="{x:Type vm:MessageViewModel}">
                 <StackPanel>
                     <ContentPresenter Content="{Binding Document}" ContentTemplate="{StaticResource DocumentRow}" />
@@ -171,6 +202,7 @@
                     <DataTrigger Binding="{Binding Kind}" Value="Video"><Setter Property="ContentTemplate" Value="{StaticResource Body.Media}" /></DataTrigger>
                     <DataTrigger Binding="{Binding Kind}" Value="Animation"><Setter Property="ContentTemplate" Value="{StaticResource Body.Media}" /></DataTrigger>
                     <DataTrigger Binding="{Binding Kind}" Value="Album"><Setter Property="ContentTemplate" Value="{StaticResource Body.Album}" /></DataTrigger>
+                    <DataTrigger Binding="{Binding Kind}" Value="Gallery"><Setter Property="ContentTemplate" Value="{StaticResource Body.Gallery}" /></DataTrigger>
                     <DataTrigger Binding="{Binding Kind}" Value="Document"><Setter Property="ContentTemplate" Value="{StaticResource Body.Document}" /></DataTrigger>
                     <DataTrigger Binding="{Binding Kind}" Value="Audio"><Setter Property="ContentTemplate" Value="{StaticResource Body.Document}" /></DataTrigger>
                     <DataTrigger Binding="{Binding Kind}" Value="Voice"><Setter Property="ContentTemplate" Value="{StaticResource Body.Voice}" /></DataTrigger>
@@ -326,6 +358,10 @@
                         <Setter TargetName="Meta" Property="ContentTemplate" Value="{StaticResource MetaOverlayTemplate}" />
                         <Setter TargetName="Meta" Property="Margin" Value="0,0,-2,2" />
                     </MultiDataTrigger>
+                    <DataTrigger Binding="{Binding Kind}" Value="Gallery">
+                        <Setter TargetName="Meta" Property="ContentTemplate" Value="{StaticResource MetaTemplate}" />
+                        <Setter TargetName="Meta" Property="Margin" Value="0,0,-2,-2" />
+                    </DataTrigger>
                     <DataTrigger Binding="{Binding Delivery}" Value="Failed">
                         <Setter TargetName="Retry" Property="Visibility" Value="Visible" />
                     </DataTrigger>

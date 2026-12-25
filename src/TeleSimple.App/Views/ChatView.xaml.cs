@@ -61,6 +61,7 @@ public partial class ChatView : UserControl
             _vm.ScrollToItemRequested -= OnScrollToItem;
             _vm.ScrollToBottomRequested -= OnScrollToBottom;
             _vm.BottomInserted -= OnBottomInserted;
+            _vm.GalleryExtended -= OnGalleryExtended;
             _vm.Composer.FocusRequested -= FocusComposer;
             _vm.Composer.EmojiInserted -= InsertText;
             _vm.Composer.ReplyTargetChanged -= OnReplyTarget;
@@ -70,6 +71,7 @@ public partial class ChatView : UserControl
         vm.ScrollToItemRequested += OnScrollToItem;
         vm.ScrollToBottomRequested += OnScrollToBottom;
         vm.BottomInserted += OnBottomInserted;
+        vm.GalleryExtended += OnGalleryExtended;
         vm.Composer.FocusRequested += FocusComposer;
         vm.Composer.EmojiInserted += InsertText;
         vm.Composer.ReplyTargetChanged += OnReplyTarget;
@@ -229,10 +231,23 @@ public partial class ChatView : UserControl
         return null;
     }
 
+    private void OnGalleryExtended(MessageViewModel gallery, long id)
+    {
+        if (Messages.ItemContainerGenerator.ContainerFromItem(gallery) is FrameworkElement { IsVisible: true })
+            _vm?.MarkSeen(id);
+    }
+
+    private void Gallery_Click(object sender, RoutedEventArgs e)
+    {
+        if (_vm == null || sender is not Button { DataContext: MessageViewModel gallery } button) return;
+        if (_vm.SelectionMode) _vm.ToggleSelect(gallery);
+        else MediaViewer.OpenGallery(_vm, gallery, save: button.Tag as string == "save-gallery");
+    }
+
     private void Bubble_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
         if (e.ClickCount == 2 && _vm is { SelectionMode: false, CanSend: true } && (sender as FrameworkElement)?.DataContext is MessageViewModel m
-            && TaggedAncestor(e.OriginalSource as DependencyObject, "media", "document", "voice-play", "link-preview") == null && e.OriginalSource is not System.Windows.Documents.Run)
+            && TaggedAncestor(e.OriginalSource as DependencyObject, "media", "document", "voice-play", "link-preview", "gallery", "save-gallery") == null && e.OriginalSource is not System.Windows.Documents.Run)
         {
             // Telegram Desktop: double-click a message to reply.
             _vm.Composer.StartReply(m);
@@ -257,7 +272,8 @@ public partial class ChatView : UserControl
             case "media" when hit.DataContext is MediaModel media:
                 if (media.NeedsSpoilerCover) { media.SpoilerRevealed = true; return; }
                 var message = m.Messages.FirstOrDefault(x => x.Id == media.MessageId);
-                if (message != null) MediaViewer.Open(_vm, message);
+                if (m.IsGallery) MediaViewer.OpenGallery(_vm, m, media.MessageId);
+                else if (message != null) MediaViewer.Open(_vm, message);
                 break;
             case "document" when hit.DataContext is DocumentModel doc:
                 var document = m.Messages.FirstOrDefault(x => x.Id == doc.File.MessageId);

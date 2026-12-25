@@ -62,6 +62,7 @@
                     <TextBlock x:Name="Details" Foreground="#B7C1CE" FontSize="12" Margin="0,3,0,0" TextTrimming="CharacterEllipsis"/>
                 </StackPanel>
                 <StackPanel Grid.Column="1" Orientation="Horizontal">
+                    <Button x:Name="GridButton" Style="{StaticResource ViewerButton}" Content="&#xE80A;" ToolTip="Back to gallery (Esc)" Click="Grid_Click" Visibility="Collapsed"/>
                     <StackPanel x:Name="ZoomTools" Orientation="Horizontal">
                         <Button x:Name="ZoomOutButton" Style="{StaticResource ViewerButton}" Content="&#xE71F;" Click="ZoomOut_Click" ToolTip="Zoom out (−)"/>
                         <Button x:Name="ZoomText" Style="{StaticResource ViewerButton}" FontFamily="{StaticResource UiFont}" FontSize="13" Width="54" Click="Fit_Click" ToolTip="Reset zoom (0)"/>
@@ -75,7 +76,7 @@
                 </StackPanel>
             </Grid>
         </Border>
-        <Grid Grid.Row="1" Margin="0,12,0,0">
+        <Grid x:Name="SinglePanel" Grid.Row="1" Margin="0,12,0,0">
             <Grid x:Name="Stage" ClipToBounds="True" Background="Transparent" MouseWheel="Stage_MouseWheel"
                   MouseLeftButtonDown="Stage_MouseDown" MouseMove="Stage_MouseMove" MouseLeftButtonUp="Stage_MouseUp" Margin="72,0">
                 <Image x:Name="Photo" Stretch="Uniform" RenderTransformOrigin="0.5,0.5" RenderOptions.BitmapScalingMode="HighQuality">
@@ -125,5 +126,67 @@
                         Content="Show in chat" Click="ShowInChat_Click" ToolTip="Jump to this message"/>
             </Grid>
         </Border>
+        <Grid x:Name="GalleryPanel" Grid.Row="1" Grid.RowSpan="4" Visibility="Collapsed" Background="#101317">
+            <Grid.RowDefinitions><RowDefinition/><RowDefinition Height="64"/></Grid.RowDefinitions>
+            <ListBox x:Name="GalleryRows" Margin="14,10,10,0" Background="Transparent" BorderThickness="0" Padding="0"
+                     HorizontalContentAlignment="Stretch" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                     ScrollViewer.VerticalScrollBarVisibility="Visible" ScrollViewer.CanContentScroll="True"
+                     VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.ScrollUnit="Pixel"
+                     VirtualizingPanel.VirtualizationMode="Recycling" VirtualizingPanel.CacheLength="0.25" VirtualizingPanel.CacheLengthUnit="Page">
+                <ListBox.ItemsPanel><ItemsPanelTemplate><VirtualizingStackPanel/></ItemsPanelTemplate></ListBox.ItemsPanel>
+                <ListBox.ItemContainerStyle>
+                    <Style TargetType="ListBoxItem">
+                        <Setter Property="Focusable" Value="False"/>
+                        <Setter Property="MinHeight" Value="128"/>
+                        <Setter Property="Template">
+                            <Setter.Value><ControlTemplate TargetType="ListBoxItem"><ContentPresenter/></ControlTemplate></Setter.Value>
+                        </Setter>
+                    </Style>
+                </ListBox.ItemContainerStyle>
+                <ListBox.ItemTemplate>
+                    <DataTemplate>
+                        <ItemsControl ItemsSource="{Binding}">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <UniformGrid Rows="1" Columns="{Binding Tag, RelativeSource={RelativeSource AncestorType=ListBox}}"/>
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Button Margin="3" Background="#282F38" Style="{StaticResource Btn.Base}" Padding="0" BorderThickness="2"
+                                            ui:Ext.HoverBackground="#364253" ui:Ext.CornerRadius="7"
+                                            Height="{Binding ActualWidth, RelativeSource={RelativeSource Self}}"
+                                            VerticalContentAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                                            Click="GalleryTile_Click" PreviewMouseRightButtonUp="GalleryTile_Menu"
+                                            AutomationProperties.Name="{Binding GalleryDescription}" ToolTip="{Binding GalleryDescription}">
+                                        <Grid ClipToBounds="True">
+                                            <TextBlock Text="&#xEB9F;" FontFamily="{StaticResource IconFont}" FontSize="26"
+                                                       HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="#C5CBD3"/>
+                                            <Border Loaded="Thumbnail_Loaded" DataContextChanged="Thumbnail_Changed" Unloaded="Thumbnail_Unloaded"
+                                                    CornerRadius="5" RenderOptions.BitmapScalingMode="HighQuality"/>
+                                            <Border Background="#B8101317" VerticalAlignment="Bottom" CornerRadius="0,0,5,5" Padding="8,5"
+                                                    Visibility="{Binding GalleryLabel, Converter={StaticResource Vis}}">
+                                                <TextBlock Text="{Binding GalleryLabel}" Foreground="White" TextTrimming="CharacterEllipsis" FontSize="12"/>
+                                            </Border>
+                                        </Grid>
+                                    </Button>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </DataTemplate>
+                </ListBox.ItemTemplate>
+            </ListBox>
+            <Border Grid.Row="1" Background="#191D24" BorderBrush="#303640" BorderThickness="0,1,0,0" Padding="20,0">
+                <DockPanel LastChildFill="True">
+                    <Button x:Name="SaveAll" DockPanel.Dock="Right" Style="{StaticResource Btn.Base}" Background="#77E1C3" Foreground="#10271F"
+                            ui:Ext.HoverBackground="#96EBD4" ui:Ext.PressedBackground="#63C9AE" FontWeight="SemiBold" VerticalAlignment="Center"
+                            Content="Save all images" ToolTip="Choose a folder for all photos (Ctrl+S)" Click="SaveAll_Click"/>
+                    <StackPanel VerticalAlignment="Center" Margin="0,0,18,0">
+                        <TextBlock x:Name="GalleryStatus" Foreground="#E4E9F0" TextTrimming="CharacterEllipsis" FontSize="13"/>
+                        <ProgressBar x:Name="SaveProgress" Height="3" Margin="0,7,0,0" Foreground="#77E1C3" Visibility="Collapsed"/>
+                    </StackPanel>
+                </DockPanel>
+            </Border>
+        </Grid>
     </Grid>
 </Window>

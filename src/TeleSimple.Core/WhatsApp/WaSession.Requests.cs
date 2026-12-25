@@ -276,7 +276,7 @@ public sealed partial class WaSession
                     CanBeDeletedForAllUsers = m.FromMe && sent && !m.Revoked && age < 2 * 24 * 3600,
                     CanBeEdited = m.FromMe && sent && !m.Revoked && age < 15 * 60 && m.Kind is "text" or "image" or "video" or "document",
                     CanBeReplied = !m.Revoked && sent,
-                    CanBeSaved = true,
+                    CanBeSaved = !m.Revoked,
                     CanBeForwarded = sent && !m.Revoked && m.Kind is not ("call" or "poll" or "unsupported") && (!m.HasMedia || !string.IsNullOrEmpty(m.Blob)),
                     CanBePinned = false,
                     CanGetLink = false,

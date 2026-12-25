@@ -21,6 +21,17 @@ internal sealed record PreviewItem(TdApi.Message Message, TdApi.File File, strin
         _ => Glyph.Music
     };
     public long Id => Message.Id;
+    public string? GalleryLabel
+    {
+        get
+        {
+            var reactions = Message.InteractionInfo?.Reactions?.Reactions ?? [];
+            var emojis = string.Concat(reactions.Select(r => r.Type).OfType<TdApi.ReactionType.ReactionTypeEmoji>().Select(r => r.Emoji));
+            var label = $"{emojis}  {MessagePreview.Caption(Message.Content)}".Trim();
+            return label.Length == 0 ? null : label;
+        }
+    }
+    public string GalleryDescription => $"{DateTimeOffset.FromUnixTimeSeconds(Message.Date).LocalDateTime:g}  {GalleryLabel}".Trim();
     public bool IsPhoto => Type == PreviewType.Image;
     public bool IsAudio => Type is PreviewType.Music or PreviewType.Voice;
     public bool IsPdf => Type == PreviewType.Document;

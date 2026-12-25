@@ -84,6 +84,7 @@ Legend:
 | Feature | Status |
 |---|---|
 | Photos/videos/GIFs with blurred mini-thumbnails, spoilers, albums | 🟡 |
+| WhatsApp photo galleries with a compact cover, scrollable grid and Save all images | 🟡 tested with a simulated WhatsApp bridge |
 | Auto-download rules (per chat type, size limits) | 🟡 |
 | Documents/audio with live download progress, open, save as, show in folder | 🟡 |
 | Dangerous file types require confirmation before opening | 🟡 |

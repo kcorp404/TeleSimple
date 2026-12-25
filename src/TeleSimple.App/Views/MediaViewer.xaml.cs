@@ -50,6 +50,7 @@ public partial class MediaViewer : Window
         Closed += (_, _) =>
         {
             _closed = true;
+            DetachGallery();
             ++_version;
             StopPlayer();
             _session.Cache.FileChanged -= OnFile;
@@ -61,12 +62,14 @@ public partial class MediaViewer : Window
         _session.Cache.FileChanged += OnFile;
         Loaded += (_, _) =>
         {
+            if (_gallery != null) { InitializeGallery(); return; }
             Merge(chat.Items.OfType<MessageViewModel>().SelectMany(vm => vm.Messages));
             SelectItem(_current);
         };
         SizeChanged += (_, _) =>
         {
             if (!IsLoaded) return;
+            if (InGrid) { LayoutGallery(); return; }
             if (StripSize != _stripSize) UpdateNav();
             ClampPan();
         };
@@ -84,7 +87,7 @@ public partial class MediaViewer : Window
         if (AppLock.IsLocked || PreviewItem.From(message, true) is not { } item) return;
         VoicePlayer.Stop();
         var viewer = Application.Current.Windows.OfType<MediaViewer>().FirstOrDefault();
-        if (viewer != null && viewer._chat == chat && viewer._current.IsAudio == item.IsAudio)
+        if (viewer != null && viewer._gallery == null && viewer._chat == chat && viewer._current.IsAudio == item.IsAudio)
         {
             viewer.Merge(chat.Items.OfType<MessageViewModel>().SelectMany(vm => vm.Messages));
             if (!viewer._items.Any(i => i.Id == item.Id))
@@ -213,6 +216,7 @@ public partial class MediaViewer : Window
 
     private void SelectItem(PreviewItem item)
     {
+        if (_gallery != null) SetGridVisible(false);
         if (More.ContextMenu is { } menu) menu.IsOpen = false;
         More.ContextMenu = null;
         _current = item;
@@ -245,6 +249,7 @@ public partial class MediaViewer : Window
         Ring.Value = 0.05;
         UpdateNav();
         _ = LoadAsync(item, version);
+        if (_gallery != null) return;
         var index = _items.IndexOf(item);
         var nearPageEdge = _pageEdges.Any(edge =>
             edge >= _items[Math.Max(0, index - 3)].Id && edge <= _items[Math.Min(_items.Count - 1, index + 3)].Id);
@@ -344,8 +349,11 @@ public partial class MediaViewer : Window
     private void OnKeyDown(object sender, KeyEventArgs e)
     {
         var ctrl = Keyboard.Modifiers.HasFlag(ModifierKeys.Control);
+        if (InGrid && e.Key == Key.S && ctrl) { SaveAll_Click(this, e); e.Handled = true; return; }
+        if (InGrid && e.Key is not (Key.Escape or Key.F11)) return;
         switch (e.Key)
         {
+            case Key.Escape when _gallery != null && !InGrid: ShowGrid(); break;
             case Key.Escape when WindowState == WindowState.Maximized: ToggleFullScreen(); break;
             case Key.Escape: Close(); break;
             case Key.F11: ToggleFullScreen(); break;
