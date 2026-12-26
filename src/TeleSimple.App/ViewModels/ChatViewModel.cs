@@ -51,7 +51,8 @@ public sealed partial class ChatViewModel : ObservableObject, IDisposable
     [ObservableProperty] private bool _isOnline;
     [ObservableProperty] private bool _isVerified;
     [ObservableProperty] private bool _isSecret;
-    [ObservableProperty] private bool _canCall;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(CanVideoCall))] private bool _canCall;
+    public bool CanVideoCall => CanCall && !IsGroupChat;
     [ObservableProperty] private bool _isForum;
     [ObservableProperty] private string? _topicTitle;
 
@@ -112,6 +113,7 @@ public sealed partial class ChatViewModel : ObservableObject, IDisposable
         var chat = session.Cache.GetChat(chatId) ?? throw new InvalidOperationException("Chat isn't loaded");
         Avatar = AvatarModel.ForChat(session, chat);
         Composer = new ComposerViewModel(session, this);
+        if (session is WaSession account) account.CallAvailabilityChanged += OnCallAvailabilityChanged;
         RefreshHeader();
 
         var c = session.Cache;
@@ -149,6 +151,8 @@ public sealed partial class ChatViewModel : ObservableObject, IDisposable
 
     // ---------------------------------------------------------------- header
 
+    private void OnCallAvailabilityChanged() => AppHost.Current.Post(() => { if (!_disposed) RefreshHeader(); });
+
     private void RefreshHeader()
     {
         var chat = Chat;
@@ -176,10 +180,11 @@ public sealed partial class ChatViewModel : ObservableObject, IDisposable
         var userId = ChatInfo.PrivateUserId(chat);
         IsOnline = userId != 0 && Kind != ChatKind.SavedMessages && ChatInfo.IsOnline(cache.GetUser(userId));
         IsForum = chat.Type is TdApi.ChatType.ChatTypeSupergroup sgt && cache.GetSupergroup(sgt.SupergroupId)?.IsForum == true;
-        // Telegram private calls (WhatsApp calls are answered on the phone).
-        CanCall = !_session.IsLinkedDevice && Kind == ChatKind.Private && CallManager.IsAvailable
-            && cache.GetUser(userId)?.Type is TdApi.UserType.UserTypeRegular
-            && cache.GetUserFullInfo(userId)?.CanBeCalled != false;
+        var direct = Kind == ChatKind.Private && userId != 0 && userId != cache.MyUserId;
+        CanCall = _session is WaSession account
+            ? account.SupportsCalls && (direct || IsGroupChat)
+            : direct && CallManager.IsAvailable && cache.GetUser(userId)?.Type is TdApi.UserType.UserTypeRegular
+                && cache.GetUserFullInfo(userId)?.CanBeCalled != false;
         RefreshSubtitle();
     }
 
@@ -199,10 +204,19 @@ public sealed partial class ChatViewModel : ObservableObject, IDisposable
     }
 
     [RelayCommand]
-    private Task Call() => CallManager.Current?.StartAsync(ChatInfo.PrivateUserId(Chat!), video: false) ?? Task.CompletedTask;
+    private Task Call() => Dial(false);
 
     [RelayCommand]
-    private Task VideoCall() => CallManager.Current?.StartAsync(ChatInfo.PrivateUserId(Chat!), video: true) ?? Task.CompletedTask;
+    private Task VideoCall() => Dial(true);
+
+    private Task Dial(bool video)
+    {
+        if (!CanCall || _disposed || (video && !CanVideoCall)) return Task.CompletedTask;
+        if (IsGroupChat && !Dialogs.Confirm("Start group voice call?", $"Ring members of {Title} on WhatsApp?", "Call group"))
+            return Task.CompletedTask;
+        if (_session.IsLinkedDevice) return Shell.WhatsAppCalls?.Dial(ChatId, video) ?? Task.CompletedTask;
+        return CallManager.Current?.StartAsync(ChatInfo.PrivateUserId(Chat!), video) ?? Task.CompletedTask;
+    }
 
     private async Task LoadFullInfoAsync()
     {
@@ -964,6 +978,7 @@ public sealed partial class ChatViewModel : ObservableObject, IDisposable
         c.MessageInteractionChanged -= OnInteraction;
         c.MessagePinnedChanged -= OnPinned;
         c.MessagesDeleted -= OnDeleted;
+        if (_session is WaSession account) account.CallAvailabilityChanged -= OnCallAvailabilityChanged;
         if (_session is Core.WhatsApp.WaSession wa) wa.OlderHistoryArrived -= OnOlderHistoryArrived;
         c.ChatChanged -= OnChatChanged;
         c.UserStatusChanged -= OnUserStatus;

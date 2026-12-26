@@ -180,7 +180,6 @@
                     <TextBlock x:Name="Ic" Text="&#xE717;" FontFamily="{StaticResource IconFont}" FontSize="18" Foreground="{DynamicResource Accent}" VerticalAlignment="Center" />
                     <StackPanel Margin="12,0,0,0">
                         <TextBlock Text="{Binding CallText}" FontWeight="SemiBold" Foreground="{DynamicResource Text.Primary}" />
-                        <TextBlock Text="Calls aren't supported in TeleSimple yet" Style="{StaticResource Text.Caption}" />
                     </StackPanel>
                 </StackPanel>
                 <DataTemplate.Triggers>
@@ -457,7 +456,7 @@
                     <Button Style="{StaticResource Btn.Icon}" Content="&#xE717;" Command="{Binding CallCommand}" ToolTip="Call" AutomationProperties.Name="Call"
                             Visibility="{Binding CanCall, Converter={StaticResource Vis}}" />
                     <Button Style="{StaticResource Btn.Icon}" Content="&#xE714;" Command="{Binding VideoCallCommand}" ToolTip="Video call" AutomationProperties.Name="Video call" Margin="0,0,4,0"
-                            Visibility="{Binding CanCall, Converter={StaticResource Vis}}" />
+                            Visibility="{Binding CanVideoCall, Converter={StaticResource Vis}}" />
                     <ToggleButton Style="{StaticResource Btn.Toggle}" Content="&#xE721;" IsChecked="{Binding IsSearchOpen, Mode=TwoWay}" ToolTip="Search in chat (Ctrl+F)" AutomationProperties.Name="Search in chat" />
                     <ToggleButton Style="{StaticResource Btn.Toggle}" Content="&#xE946;" IsChecked="{Binding Shell.IsInfoOpen, Mode=TwoWay}" ToolTip="Profile" Margin="4,0" AutomationProperties.Name="Profile" />
                     <Button x:Name="MoreButton" Style="{StaticResource Btn.Icon}" Content="&#xE712;" Click="More_Click" ToolTip="More" AutomationProperties.Name="More actions" />

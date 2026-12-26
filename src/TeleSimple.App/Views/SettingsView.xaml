@@ -307,7 +307,7 @@
                             <TextBlock Text="Camera" FontWeight="SemiBold" />
                             <ComboBox Margin="0,6,0,4" ItemsSource="{Binding Cameras}" DisplayMemberPath="Name" SelectedValuePath="Id" SelectedValue="{Binding CallCamera}" AutomationProperties.Name="Camera" />
                             <TextBlock Style="{StaticResource Hint}" Margin="0,8,0,0"
-                                       Text="Calls are end-to-end encrypted by Telegram; compare the four emoji with the other person to verify. Changes apply to the next call." />
+                                       Text="{Binding CallHint}" />
                         </StackPanel>
                     </Border>
                 </StackPanel>

@@ -32,6 +32,46 @@ public sealed class WhatsAppSyncTests : IAsyncLifetime
     private static object Reaction(string emoji, long ts = 100) => new { kind = "reaction", target = "photo", sender = "9@s.whatsapp.net", emoji, timestamp_ms = ts };
 
     [Fact]
+    public async Task Live_calls_match_the_local_attempt_and_keep_one_history_entry()
+    {
+        const string peer = "22@s.whatsapp.net";
+        Emit(new { t = "ready", voip = true });
+        Emit(new { t = "connected", me = "11@s.whatsapp.net" });
+        Emit(new { t = "chat", jid = peer, name = "Test", messages = Array.Empty<object>() });
+        var events = new List<WaCallEvent>();
+        _session.CallChanged += events.Add;
+        await _session.StartCallAsync(WaSession.ChatIdOf(peer), "local", "", true);
+        void Media(string state, string token = "local") =>
+            Emit(new { t = "voip", state, token, call_id = "test-call" });
+        Media("calling");
+        Media("ended", "stale");
+        Media("connected");
+        Media("ended");
+        Media("connected");
+        Emit(new { t = "call", kind = "terminate", from = peer, call_id = "test-call" });
+        Assert.Equal(["calling", "connected", "ended"], events.Where(e => e.Token == "local").Select(e => e.State));
+        Assert.DoesNotContain(events, e => e.Token == "stale");
+        var entry = Assert.Single(await _session.GetCallLogAsync());
+        Assert.True(entry.IsOutgoing);
+        var call = Assert.IsType<TdApi.MessageContent.MessageCall>(entry.Content);
+        Assert.True(call.IsVideo && call.Duration > 0);
+    }
+
+    [Fact]
+    public void Only_live_supported_offers_ring()
+    {
+        Emit(new { t = "ready", voip = true });
+        var events = new List<WaCallEvent>();
+        _session.CallChanged += events.Add;
+        const string from = "22@s.whatsapp.net";
+        Emit(new { t = "call", kind = "offer", from, call_id = "old", offline = true });
+        Emit(new { t = "call", kind = "offer", from, call_id = "video", group = Jid, video = true });
+        Emit(new { t = "call", kind = "offer", from, call_id = "voice", group = Jid });
+        Emit(new { t = "call", kind = "offer", from, call_id = "voice", group = Jid });
+        Assert.Equal("voice", Assert.Single(events).Id);
+    }
+
+    [Fact]
     public void App_state_mute_survives_late_history_and_stale_updates()
     {
         Emit(new { t = "mute", jid = Jid, muted = true, until = -1, timestamp_ms = 200L });

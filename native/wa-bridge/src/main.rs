@@ -8,6 +8,9 @@
 #[cfg(test)]
 mod tests;
 
+#[cfg(windows)]
+mod calls;
+
 use std::str::FromStr;
 use std::sync::Arc;
 
@@ -80,7 +83,7 @@ impl wacore::net::TransportFactory for BrowserTransport {
         &self,
     ) -> Result<(Arc<dyn wacore::net::Transport>, async_channel::Receiver<wacore::net::TransportEvent>), Box<dyn std::error::Error + Send + Sync>> {
         let uri: http::Uri = wacore::net::WHATSAPP_WEB_WS_URL.parse()?;
-        let connector = whatsapp_rust_tokio_transport::default_tls_connector();
+        let connector = whatsapp_rust_tokio_transport::default_tls_connector()?;
         let mut builder = tokio_websockets::ClientBuilder::from_uri(uri).connector(&connector);
         let ua = chrome_user_agent();
         let headers: [(&str, &str); 5] = [
@@ -463,11 +466,13 @@ async fn handle_event(event: Arc<Event>, client: Arc<Client>, out: Out, connecte
             "pn": c.action.pn_jid.clone().unwrap_or_default()})),
         Event::ContactNumberChanged(c) => emit(&out, json!({"t": "number_changed", "old": jid_str(&c.old_jid), "new": jid_str(&c.new_jid)})),
         Event::IncomingCall(c) => {
+            #[cfg(windows)]
+            calls::observe(c);
             let from = jid_str(&c.from);
             let ts = c.timestamp.map(|t| t.as_secs()).unwrap_or(0);
             match &c.action {
                 CallAction::Offer { call_id, is_video, group_jid, .. } => emit(&out, json!({"t": "call", "kind": "offer", "from": from,
-                    "call_id": call_id, "video": is_video, "group": group_jid.as_ref().map(jid_str), "ts": ts, "offline": c.offline})),
+                    "call_id": call_id, "video": is_video, "group_call": c.group.is_some(), "group": group_jid.as_ref().map(jid_str), "ts": ts, "offline": c.offline})),
                 CallAction::Terminate { call_id, .. } => emit(&out, json!({"t": "call", "kind": "terminate", "from": from, "call_id": call_id, "ts": ts})),
                 CallAction::Reject { call_id, .. } => emit(&out, json!({"t": "call", "kind": "reject", "from": from, "call_id": call_id, "ts": ts})),
                 CallAction::Accept { call_id, .. } => emit(&out, json!({"t": "call", "kind": "accept", "from": from, "call_id": call_id, "ts": ts})),
@@ -992,7 +997,7 @@ fn main() {
         };
         let client = bot.client();
         let _handle = bot.spawn();
-        emit(&tx, json!({"t": "ready"}));
+        emit(&tx, json!({"t": "ready", "voip": cfg!(windows)}));
 
         let mut lines = BufReader::new(tokio::io::stdin()).lines();
         while let Ok(Some(line)) = lines.next_line().await {
@@ -1001,6 +1006,13 @@ fn main() {
             let client = client.clone();
             let out = tx.clone();
             tokio::spawn(async move {
+                #[cfg(windows)]
+                let result = if s(&cmd, "cmd") == "voip" {
+                    calls::command(client, cmd, out.clone()).await
+                } else {
+                    run_command(client, cmd).await
+                };
+                #[cfg(not(windows))]
                 let result = run_command(client, cmd).await;
                 let msg = match result {
                     Ok(data) => json!({"t": "resp", "id": id, "ok": true, "data": data}),

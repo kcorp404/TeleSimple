@@ -153,7 +153,7 @@ public sealed partial class WaSession
         return new TdApi.MessageSenders { TotalCount = senders.Length, Senders = senders };
     }
 
-    // ---------------------------------------------------------------- calls (log only: answer on the phone)
+    // ---------------------------------------------------------------- calls
 
     private void OnCall(JsonElement e)
     {
@@ -164,7 +164,9 @@ public sealed partial class WaSession
         var callId = Str(e, "call_id");
         if (chatJid.Length == 0 || callId.Length == 0) return;
         var c = _store.GetOrAddChat(chatJid, out var created);
-        var existing = _store.All(chatJid).LastOrDefault(m => m.Kind == "call" && m.CallId == callId);
+        var existing = _store.GetByWaId(chatJid, "call:" + callId);
+        if (kind is "missed" or "reject" or "terminate" or "elsewhere" or "accept")
+            CallChanged?.Invoke(new(kind, callId, "", ChatIdFor(chatJid), false));
         switch (kind)
         {
             case "offer":
@@ -176,7 +178,10 @@ public sealed partial class WaSession
                     Ts = Num(e, "ts") is > 0 and var ts ? ts : DateTimeOffset.UtcNow.ToUnixTimeSeconds(), WaId = "call:" + callId,
                 };
                 AddCallMessage(c, chatJid, m, created, live: !Bool(e, "offline"));
-                if (!Bool(e, "offline") && !m.FromMe)
+                var groupCall = group.Length > 0 || Bool(e, "group_call");
+                if (!Bool(e, "offline") && !m.FromMe && (!groupCall || (group.Length > 0 && !m.CallVideo)) && SupportsCalls && CallChanged != null)
+                    CallChanged.Invoke(new("offer", callId, "", ChatIdFor(chatJid), m.CallVideo));
+                else if (!Bool(e, "offline") && !m.FromMe)
                     Publish(new TdApi.Update.UpdateServiceNotification
                     {
                         Type = "WHATSAPP_CALL",
@@ -189,7 +194,7 @@ public sealed partial class WaSession
             }
             case "missed" or "reject" or "terminate" or "elsewhere" or "accept":
             {
-                if (existing == null) return;
+                if (existing == null || existing.CallResult == "ended") return;
                 existing.CallResult = kind switch
                 {
                     "missed" => "missed",

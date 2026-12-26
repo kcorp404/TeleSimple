@@ -168,7 +168,8 @@ WhatsApp support **has not been run against a WhatsApp account yet**; everything
 | Messages to a chat are sent strictly in order | 🟡 |
 | Reconnects on network changes and restarts the bridge if it stops; calm banner when another client takes over | 🟡 |
 | Local history encrypted at rest (AES-256-GCM, key protected by DPAPI); only recent chats kept in memory | ✅ (unit-tested) |
-| Calls (answer on the phone), Status/Updates, channels (newsletters), communities | ⛔ |
+| One-to-one voice and video calls, group voice calls on Windows | 🟡 experimental, simulated calls only |
+| Group video, call links, screen sharing, Status/Updates, channels (newsletters), communities | ⛔ |
 
 ## Not supported in this beta
 | Feature | Why / alternative |

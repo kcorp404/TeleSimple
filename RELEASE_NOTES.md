@@ -1,3 +1,10 @@
+# TeleSimple Windows 0.9.0-beta.14
+
+- Experimental WhatsApp calls on Windows. Start a voice or video call from a private chat, or start a voice call from a group. Starting a group call asks for confirmation before ringing the group.
+- Answer an incoming video call with voice alone or with your camera. Use the camera button during a private call to request or accept video.
+- Choose your microphone, speaker and camera in Settings → Calls. Switching accounts, locking the app or closing the call ends it.
+- Updated the WhatsApp bridge to whatsapp-rust 0.9.0. Calling has been tested with simulated events and local media only.
+
 # TeleSimple Windows 0.9.0-beta.13
 
 - Consecutive WhatsApp photos from the same sender now share one gallery in chat. Photos stay together across history pages when they arrive up to two minutes apart on the same day.

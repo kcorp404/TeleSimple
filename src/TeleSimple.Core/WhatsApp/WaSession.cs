@@ -200,6 +200,7 @@ public sealed partial class WaSession : TdSession
 
     private void OnBridgeExited(bool requested)
     {
+        ResetCalls();
         if (requested || _closing) { _stopped.TrySetResult(); return; }
         OnBridgeCrashed();
     }
@@ -250,7 +251,12 @@ public sealed partial class WaSession : TdSession
         if (_closing) return;
         switch (Str(e, "t"))
         {
+            case "voip":
+                OnMediaState(e);
+                break;
             case "ready":
+                SupportsCalls = !IsSignal && Bool(e, "voip");
+                CallAvailabilityChanged?.Invoke();
                 break;
             case "qr":
                 if (!IsReady) PublishAuth(new AuthSnapshot(AuthStage.WaitOtherDeviceConfirmation) { QrLink = Str(e, "code") });
@@ -274,13 +280,16 @@ public sealed partial class WaSession : TdSession
                 OnConnected(Str(e, "me"), Str(e, "name"));
                 break;
             case "disconnected":
+                ResetCalls();
                 _connected = false;
                 Publish(new TdApi.Update.UpdateConnectionState { State = new TdApi.ConnectionState.ConnectionStateConnecting() });
                 break;
             case "replaced" or "banned" or "outdated":
+                ResetCalls();
                 OnConnectionProblem(Str(e, "t"), e);
                 break;
             case "logged_out":
+                ResetCalls();
                 _ = HandleLoggedOutAsync();
                 break;
             case "error":

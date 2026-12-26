@@ -117,7 +117,10 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
     public ObservableCollection<Core.Calls.CallDevice> Microphones { get; } = [];
     public ObservableCollection<Core.Calls.CallDevice> Speakers { get; } = [];
     public ObservableCollection<Core.Calls.CallDevice> Cameras { get; } = [];
-    public bool CallsAvailable => IsTelegram && CallManager.IsAvailable;
+    public bool CallsAvailable => _session is Core.WhatsApp.WaSession { SupportsCalls: true } || IsTelegram && CallManager.IsAvailable;
+    public string CallHint => IsWhatsApp
+        ? "WhatsApp voice and video calls are experimental. Device changes apply to the next call."
+        : "Calls are end-to-end encrypted by Telegram. Compare the four emoji with the other person to verify. Changes apply to the next call.";
     public string? CallMicrophone { get => S.CallMicrophone ?? Microphones.FirstOrDefault()?.Id; set { S.CallMicrophone = value; Save(); } }
     public string? CallSpeaker { get => S.CallSpeaker ?? Speakers.FirstOrDefault()?.Id; set { S.CallSpeaker = value; Save(); } }
     public string? CallCamera { get => S.CallCamera ?? Cameras.FirstOrDefault()?.Id; set { S.CallCamera = value; Save(); } }

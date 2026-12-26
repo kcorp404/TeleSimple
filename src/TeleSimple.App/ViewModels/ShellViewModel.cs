@@ -76,6 +76,7 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
     private readonly TdSession _session;
     private readonly FileHub _files;
     private readonly CallManager? _calls;
+    internal WhatsAppCalls? WhatsAppCalls { get; }
     private readonly DispatcherTimer _searchTimer;
     private readonly DispatcherTimer _countsTimer;
     private CancellationTokenSource? _searchCts;
@@ -152,6 +153,8 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
         SelectRail(RailTop[0]);
         Notifications.Attach(this);
         if (!session.IsLinkedDevice) _calls = new CallManager(session);
+        else if (session is Core.WhatsApp.WaSession { IsSignal: false } whatsapp)
+            WhatsAppCalls = new WhatsAppCalls(whatsapp);
     }
 
     private void RefreshMe()
@@ -703,6 +706,7 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
         Typing.Dispose();
         Notifications.Detach();
         _calls?.Dispose();
+        WhatsAppCalls?.Dispose();
         _files.Dispose();
         if (FileHub.Current == _files) FileHub.Current = null;
     }

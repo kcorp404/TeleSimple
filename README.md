@@ -7,6 +7,7 @@ TeleSimple is not made or endorsed by Telegram, WhatsApp or Signal.
 - Telegram protocol handled by **TDLib 1.8.69** (Telegram's official client library).
 - Encrypted local message cache; keys protected by DPAPI on Windows and Keychain on macOS. No telemetry. Optional runtimes are downloaded from their publishers with checksum validation.
 - Light / dark / system themes, six accent colours, compact density, adjustable message size.
+- **Experimental WhatsApp calls on Windows** — one-to-one voice and video, plus group voice. Choose devices in Settings → Calls.
 - **Telegram voice and video calls** — TDLib handles call signalling and key exchange; media runs on
   [NTgCalls](https://github.com/pytgcalls/ntgcalls) (WebRTC/tgcalls), using native NTgCalls libraries on each platform.
 - **WhatsApp accounts too (unofficial, use at your own risk)** — link WhatsApp as a companion device
@@ -16,12 +17,12 @@ TeleSimple is not made or endorsed by Telegram, WhatsApp or Signal.
   [signal-cli](https://github.com/AsamK/signal-cli), with the same WhatsApp-style chat UI. signal-cli and a Java
   runtime are downloaded on first use (about 185 MB) and kept up to date; nothing extra ships in the installer.
 
-> Status: **beta (Windows 0.9.0-beta.13; native macOS 0.10.0-beta.1)**. See [FEATURES.md](FEATURES.md) for exactly what is implemented
+> Status: **beta (Windows 0.9.0-beta.14; native macOS 0.10.0-beta.1)**. See [FEATURES.md](FEATURES.md) for exactly what is implemented
 > and verified, and [ROADMAP.md](ROADMAP.md) for known gaps.
 
 ## Install
 
-1. Run `TeleSimple-0.9.0-beta.13-win-x64-setup.exe` (per-user install, no administrator rights, Windows 10 1809+ / Windows 11, x64).
+1. Run `TeleSimple-0.9.0-beta.14-win-x64-setup.exe` (per-user install, no administrator rights, Windows 10 1809+ / Windows 11, x64).
 2. On first launch TeleSimple asks for **your own Telegram API credentials**:
    - Open <https://my.telegram.org> → *API development tools* → create an app (any name, platform *Desktop*).
    - Paste `api_id` and `api_hash`. They are stored DPAPI-encrypted for your Windows user only.

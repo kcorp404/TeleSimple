@@ -18,7 +18,7 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <Version>0.9.0</Version>
     <FileVersion>0.9.0.0</FileVersion>
-    <InformationalVersion>0.9.0-beta.13</InformationalVersion>
+    <InformationalVersion>0.9.0-beta.14</InformationalVersion>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <Product>TeleSimple</Product>
     <Company>TeleSimple (unofficial Telegram client)</Company>
@@ -75,6 +75,10 @@
     </None>
     <None Include="..\..\native\ntgcalls\LICENSE.txt" Link="licenses\ntgcalls-LICENSE.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <None Include="..\..\native\ntgcalls\THIRD_PARTY_NOTICES.md" Link="licenses\ntgcalls-THIRD_PARTY_NOTICES.md" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="../../native/wa-bridge/*-LICENSE.txt" Link="licenses\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
   <!-- WhatsApp bridge (native/wa-bridge, Rust + whatsapp-rust). Built by build/publish.ps1 or a cargo release build. -->

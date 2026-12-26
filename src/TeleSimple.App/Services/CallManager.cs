@@ -213,6 +213,7 @@ public sealed partial class CallViewModel : ObservableObject
     public long UserId { get; }
     public int CallId { get; private set; }
     public bool IsOutgoing { get; }
+    public bool SupportsVideo => true;
     public AvatarModel Avatar { get; }
     public string Title { get; }
 

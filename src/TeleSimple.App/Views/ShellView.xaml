@@ -266,7 +266,7 @@
                     </ListBox.ItemTemplate>
                 </ListBox>
                 <TextBlock VerticalAlignment="Bottom" Margin="18,12" Style="{StaticResource Text.Caption}" TextWrapping="Wrap"
-                           Text="Call history from your account. Voice and video calls aren't supported in TeleSimple yet — use an official Telegram app to place calls." />
+                           Text="Open a conversation to call back." />
             </Grid>
 
             <!-- Search results overlay -->

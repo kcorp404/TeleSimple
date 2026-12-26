@@ -65,6 +65,10 @@
             </Border>
 
             <StackPanel Grid.Row="2" Margin="0,8,0,28">
+                <StackPanel x:Name="VolumeControls" Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,0,0,14" Visibility="Collapsed">
+                    <TextBlock Text="&#xE767;" FontFamily="{StaticResource IconFont}" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                    <Slider Minimum="0" Maximum="1" Value="1" Width="158" ToolTip="Speaker volume" AutomationProperties.Name="Speaker volume" ValueChanged="VolumeChanged"/>
+                </StackPanel>
                 <!-- incoming -->
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Visibility="{Binding IsRinging, Converter={StaticResource Vis}}">
                     <Button Style="{StaticResource CallBtn}" Background="#E5484D" Content="&#xE778;" Command="{Binding DeclineCommand}" ToolTip="Decline" AutomationProperties.Name="Decline" />
@@ -100,7 +104,7 @@
                             </TextBlock>
                         </ToggleButton.Content>
                     </ToggleButton>
-                    <ToggleButton Style="{StaticResource CallBtn}" IsChecked="{Binding IsVideoOn, Mode=OneWay}" Command="{Binding ToggleVideoCommand}" Content="&#xE714;" ToolTip="Camera" AutomationProperties.Name="Camera" />
+                    <ToggleButton Style="{StaticResource CallBtn}" IsChecked="{Binding IsVideoOn, Mode=OneWay}" Visibility="{Binding SupportsVideo, Converter={StaticResource Vis}}" Command="{Binding ToggleVideoCommand}" Content="&#xE714;" ToolTip="Camera" AutomationProperties.Name="Camera" />
                     <Button Style="{StaticResource CallBtn}" Background="#E5484D" Content="&#xE778;" Command="{Binding HangUpCommand}" ToolTip="End call" AutomationProperties.Name="End call" />
                 </StackPanel>
                 <!-- rating after the call, when Telegram asks for it -->
