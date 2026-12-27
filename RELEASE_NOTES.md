@@ -1,3 +1,8 @@
+# TeleSimple Windows 0.9.0-beta.15
+
+- Fullscreen media previews now use the entire monitor. The viewer keeps the thumbnail strip, playback controls and gallery actions on screen.
+- Press F11 to switch between fullscreen and the previous window size. Esc returns to the gallery from an individual photo, then exits fullscreen.
+
 # TeleSimple Windows 0.9.0-beta.13
 
 - Consecutive WhatsApp photos from the same sender now share one gallery in chat. Photos stay together across history pages when they arrive up to two minutes apart on the same day.

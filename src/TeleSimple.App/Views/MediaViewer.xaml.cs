@@ -1,4 +1,9 @@
 using System.IO;
+using System.Runtime.InteropServices;
+using System.Windows.Interop;
+using System.Windows.Shell;
+using Screen = System.Windows.Forms.Screen;
+using Rectangle = System.Drawing.Rectangle;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -35,6 +40,9 @@ public partial class MediaViewer : Window
     private double _lastVolume = 0.8;
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromMilliseconds(200) };
     private Point? _dragOrigin;
+    private Rectangle? _windowedBounds;
+    private WindowChrome? _windowedChrome;
+    private bool IsFullScreen => _windowedBounds.HasValue;
 
     private MediaViewer(ChatViewModel chat, TdApi.Message start)
     {
@@ -66,12 +74,14 @@ public partial class MediaViewer : Window
             Merge(chat.Items.OfType<MessageViewModel>().SelectMany(vm => vm.Messages));
             SelectItem(_current);
         };
+        Stage.SizeChanged += (_, _) => ClampPan();
+        DpiChanged += (_, _) => RefreshFullScreen();
+        StateChanged += (_, _) => RefreshFullScreen();
         SizeChanged += (_, _) =>
         {
             if (!IsLoaded) return;
             if (InGrid) { LayoutGallery(); return; }
             if (StripSize != _stripSize) UpdateNav();
-            ClampPan();
         };
     }
 
@@ -354,7 +364,7 @@ public partial class MediaViewer : Window
         switch (e.Key)
         {
             case Key.Escape when _gallery != null && !InGrid: ShowGrid(); break;
-            case Key.Escape when WindowState == WindowState.Maximized: ToggleFullScreen(); break;
+            case Key.Escape when IsFullScreen: ToggleFullScreen(); break;
             case Key.Escape: Close(); break;
             case Key.F11: ToggleFullScreen(); break;
             case Key.Left: Move(-1); break;
@@ -541,7 +551,7 @@ public partial class MediaViewer : Window
             menu.Items.Add(new Separator());
         }
         menu.Items.Add(ShellView.Item("Show in chat", Glyph.Chat, ShowInChat));
-        menu.Items.Add(ShellView.Item(WindowState == WindowState.Maximized ? "Exit full screen" : "Full screen", Glyph.FullScreen, ToggleFullScreen, "F11"));
+        menu.Items.Add(ShellView.Item(IsFullScreen ? "Exit full screen" : "Full screen", Glyph.FullScreen, ToggleFullScreen, "F11"));
         More.ContextMenu = menu;
         menu.IsOpen = true;
     }
@@ -571,18 +581,65 @@ public partial class MediaViewer : Window
     private void HeaderDown(object sender, MouseButtonEventArgs e)
     {
         if (e.ClickCount == 2) ToggleFullScreen();
-        else if (e.LeftButton == MouseButtonState.Pressed && WindowState == WindowState.Normal) DragMove();
+        else if (!IsFullScreen && e.LeftButton == MouseButtonState.Pressed && WindowState == WindowState.Normal) DragMove();
     }
 
     private void ToggleFullScreen()
     {
-        var expand = WindowState != WindowState.Maximized;
-        if (expand) ResizeMode = ResizeMode.NoResize;
-        WindowState = expand ? WindowState.Maximized : WindowState.Normal;
-        if (!expand) ResizeMode = ResizeMode.CanResize;
+        // A maximized custom frame can extend behind the taskbar while WPF lays out
+        // the footer against the larger window. Use exact monitor pixels instead.
+        var hwnd = new WindowInteropHelper(this).Handle;
+        var expand = !IsFullScreen;
+        if (expand)
+        {
+            var monitor = Screen.FromHandle(hwnd).Bounds;
+            if (!GetWindowRect(hwnd, out var rect)) return;
+            _windowedBounds = Rectangle.FromLTRB(rect.Left, rect.Top, rect.Right, rect.Bottom);
+            _windowedChrome = WindowChrome.GetWindowChrome(this);
+            WindowChrome.SetWindowChrome(this, null);
+            ResizeMode = ResizeMode.NoResize;
+            SetBounds(hwnd, monitor);
+            if (_current.IsPhoto && !InGrid) SetZoom(1);
+        }
+        else
+        {
+            var restore = _windowedBounds!.Value;
+            _windowedBounds = null;
+            ResizeMode = ResizeMode.CanResize;
+            WindowChrome.SetWindowChrome(this, _windowedChrome);
+            _windowedChrome = null;
+            SetBounds(hwnd, restore);
+        }
         FullScreen.Content = expand ? "\uE73F" : Glyph.FullScreen;
         FullScreen.ToolTip = expand ? "Exit full screen (F11)" : "Full screen (F11)";
     }
+
+    private void RefreshFullScreen()
+    {
+        if (!IsFullScreen) return;
+        Dispatcher.InvokeAsync(() =>
+        {
+            if (_closed || !IsFullScreen || WindowState != WindowState.Normal) return;
+            var hwnd = new WindowInteropHelper(this).Handle;
+            SetBounds(hwnd, Screen.FromHandle(hwnd).Bounds);
+        }, DispatcherPriority.Loaded);
+    }
+
+    private static void SetBounds(IntPtr hwnd, Rectangle bounds)
+    {
+        const uint noZOrder = 0x0004, noActivate = 0x0010, frameChanged = 0x0020;
+        SetWindowPos(hwnd, IntPtr.Zero, bounds.X, bounds.Y, bounds.Width, bounds.Height,
+            noZOrder | noActivate | frameChanged);
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct WindowRect { public int Left, Top, Right, Bottom; }
+
+    [DllImport("user32.dll")]
+    private static extern bool GetWindowRect(IntPtr hwnd, out WindowRect rect);
+
+    [DllImport("user32.dll")]
+    private static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int width, int height, uint flags);
 
     private void FullScreen_Click(object sender, RoutedEventArgs e) => ToggleFullScreen();
     private void Close_Click(object sender, RoutedEventArgs e) => Close();
