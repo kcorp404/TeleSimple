@@ -9,9 +9,8 @@ set -euo pipefail
 
 VERSION=8.1.1
 URL="https://ffmpeg.org/releases/ffmpeg-${VERSION}.tar.xz"
-SHA256_FILE="$(dirname "$0")/ffmpeg-${VERSION}.sha256"
-
 HERE="$(cd "$(dirname "$0")" && pwd)"
+SHA256_FILE="$HERE/ffmpeg-${VERSION}.sha256"
 SRC="$HERE/src"
 OUT="$HERE/bin"
 mkdir -p "$SRC" "$OUT"
@@ -22,12 +21,8 @@ if [ ! -f "$TARBALL" ]; then
   mv "$TARBALL.part" "$TARBALL"
 fi
 # Pinned hash: the build refuses a tarball that isn't the one this script was written for.
-if [ -f "$SHA256_FILE" ]; then
-  (cd "$SRC" && echo "$(cat "$SHA256_FILE")  ffmpeg-${VERSION}.tar.xz" | sha256sum -c -)
-else
-  sha256sum "$TARBALL" | cut -d' ' -f1 > "$SHA256_FILE"
-  echo "Recorded the tarball hash in $SHA256_FILE (commit it)."
-fi
+expected="$(cat "$SHA256_FILE")"
+(cd "$SRC" && printf '%s  %s\n' "$expected" "ffmpeg-${VERSION}.tar.xz" | sha256sum -c -)
 
 BUILD="$SRC/ffmpeg-${VERSION}"
 [ -d "$BUILD" ] || tar -xf "$TARBALL" -C "$SRC"
