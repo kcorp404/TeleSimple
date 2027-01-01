@@ -165,3 +165,7 @@ Not supported on Signal yet: polls, stories, calls, payments, and syncing pin/mu
 Telegram is a trademark of Telegram FZ-LLC. WhatsApp is a trademark of WhatsApp LLC. Signal is a trademark of
 the Signal Technology Foundation. TeleSimple is an independent project and is not affiliated with Telegram,
 WhatsApp, Meta or Signal. Third-party licences: [LICENSE-NOTICE.txt](LICENSE-NOTICE.txt).
+
+## Support TeleSimple
+
+If you use TeleSimple and want to support my work on it, you can [buy me a coffee ☕](https://buymeacoffee.com/KPMUSIC).
