@@ -1,3 +1,41 @@
+# TeleSimple Windows 0.9.0-beta.10 and macOS 0.10.0-beta.1
+
+- WhatsApp reactions now follow a contact from their private ID to their phone number even when
+  the reaction arrives before the photo. A late mute acknowledgement respects a newer phone change.
+- Both desktops offer a one-week mute and allow duration changes without unmuting first.
+- Mac sends a timed mute with its actual expiry, shows sync progress in Settings → Accounts,
+  and updates reactions and receipts without treating them as new incoming messages.
+
+# TeleSimple macOS 0.10.0-beta.1 — native Rust + Swift
+
+- Replaced the reduced Avalonia preview with a native SwiftUI/AppKit interface and Rust service.
+- Added Signal, native voice recording/media/PDF viewing, notifications with reply/read actions,
+  profiles/settings, message actions, Telegram scheduling/topics/inline bots and native call controls.
+- Added Keychain-backed keys and API credentials, encrypted Rust state, account isolation and safe cache eviction.
+- Preserved WhatsApp mute/reaction/sent-echo repairs in the new backend, with additional ordering,
+  identity-merge, history/unread and media regression coverage. WhatsApp presents as Chrome on Mac OS.
+- Actions builds, signs and verifies the Apple-silicon DMG, tests packaged engines/codecs and renders
+  offline light/dark conversations. Live account parity requires the checks in
+  [MACOS-PARITY.md](docs/MACOS-PARITY.md); the build is not notarized.
+
+# TeleSimple 0.9.0-beta.9 — WhatsApp sync repairs and a macOS desktop preview
+
+- Updated the WhatsApp bridge to pinned whatsapp-rust 0.8.0, including the current encrypted-reaction handling.
+- Mute/unmute app-state updates take precedence over older history chunks. Timed mutes refresh the UI when
+  they expire; mute timestamps survive restart and LID/phone-number chat merges. The first upgrade replays
+  WhatsApp's chat-settings snapshot to repair missed state. Settings → Notifications → **Sync WhatsApp chat
+  settings** can request another replay.
+- Import reactions from history and embedded message metadata, retain reactions received before their target,
+  and ignore older reactions after a newer change/removal.
+- Merge early sent-message echoes by WhatsApp message ID instead of retaining two copies of a photo. Existing
+  locally duplicated IDs are repaired when that chat's history is loaded, retaining reactions and local files.
+- Added regression coverage for these sync paths and platform-specific browser identity.
+- Added an Avalonia macOS desktop preview for Telegram and WhatsApp, packaged as a self-contained Apple-silicon
+  `.app` in a DMG by GitHub Actions. Mac builds register as Chrome on Mac OS and use Chrome's macOS HTTP and
+  WebSocket User-Agent. See [Mac installation and limitations](docs/MACOS.md).
+
+These fixes have automated coverage; signed-in phone-to-desktop behavior still needs account testing.
+
 # TeleSimple 0.9.0-beta.8 — Signal accounts (unofficial, use at your own risk)
 
 - **Signal**, a third account type next to Telegram and WhatsApp. It links to your phone as a linked device,

@@ -71,3 +71,19 @@ Run with a fresh data folder to also test first-run: `set TELESIMPLE_HOME=%TEMP%
 - [ ] Light/dark/system theme and accent change live; font size and compact mode apply.
 - [ ] Window resizes down to ~420 px: single-column layout with back button.
 - [ ] Hover the maximise button: Windows 11 snap layout flyout appears.
+# WhatsApp beta.9 regression checklist
+
+- Mute and unmute a chat on your phone while TeleSimple is open, restart TeleSimple, then repeat
+  with TeleSimple offline. Confirm the badge and notification policy agree after reconnecting.
+- Set an 8-hour mute from TeleSimple; confirm it on the phone. Check a timed mute expires in the
+  desktop UI without reopening the app. Settings → Notifications → Sync WhatsApp chat settings
+  should restore the phone's current settings if the local state has drifted.
+- React to an old photo on the phone, change the emoji, then remove it. Check after loading older
+  history and after restarting. Repeat in a group and a direct chat.
+- Send a photo from TeleSimple and react to it immediately from another account/device. Confirm
+  one photo bubble remains, including after restarting. Existing duplicate IDs are repaired when
+  the affected chat's history is loaded.
+- On macOS, check WhatsApp's Linked devices list for Chrome on Mac OS after a fresh link; verify
+  text/photo send, received media download, reactions, mute/unmute, account switching and restart.
+- Automated tests exercise controlled bridge events; these live-device checks still require real
+  accounts. Do not use production session folders for automated smoke tests.

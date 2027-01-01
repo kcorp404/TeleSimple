@@ -143,6 +143,8 @@
                         </StackPanel>
                     </Border>
                     <TextBlock Text="{Binding DefaultsTitle}" Style="{StaticResource Text.Section}" Margin="0,22,0,8" />
+                    <Button Content="Sync WhatsApp chat settings" Style="{StaticResource Btn.Outline}" HorizontalAlignment="Left" Margin="0,0,0,12"
+                            Visibility="{Binding IsWhatsApp, Converter={StaticResource Vis}}" Command="{Binding SyncWhatsAppSettingsCommand}" />
                     <Border Style="{StaticResource Card}">
                         <StackPanel>
                             <CheckBox Style="{StaticResource SwitchRow}" Content="Mute private chats" IsChecked="{Binding PrivateMuted}" />

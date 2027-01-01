@@ -155,12 +155,12 @@ public partial class ShellView : UserControl
         menu.Items.Add(Item(item.IsPinned ? "Unpin" : "Pin", item.IsPinned ? Glyph.Unpin : Glyph.Pin, () => _vm.TogglePinAsync(item)));
         if (item.IsMuted)
             menu.Items.Add(Item("Unmute", Glyph.Volume, () => _vm.MuteAsync(item.ChatId, 0)));
-        else
         {
-            var mute = new MenuItem { Header = "Mute notifications", Tag = Glyph.Mute };
+            var mute = new MenuItem { Header = item.IsMuted ? "Change mute duration" : "Mute notifications", Tag = Glyph.Mute };
             mute.Items.Add(Item("For 1 hour", null, () => _vm.MuteAsync(item.ChatId, 3600)));
             mute.Items.Add(Item("For 8 hours", null, () => _vm.MuteAsync(item.ChatId, 8 * 3600)));
             mute.Items.Add(Item("For 2 days", null, () => _vm.MuteAsync(item.ChatId, 2 * 86400)));
+            mute.Items.Add(Item("For 1 week", null, () => _vm.MuteAsync(item.ChatId, 7 * 86400)));
             mute.Items.Add(Item("Forever", null, () => _vm.MuteAsync(item.ChatId, TdSession.MuteForever)));
             menu.Items.Add(mute);
         }

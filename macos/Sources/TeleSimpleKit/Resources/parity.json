@@ -1,0 +1,7 @@
+{
+  "baseline": "Windows 0.9.0-beta.9",
+  "architecture": "SwiftUI/AppKit frontend; Rust engine; TDLib, whatsapp-rust, signal-cli; NTgCalls media",
+  "platform": "macOS 15+, Apple silicon",
+  "networkLimits": {"whatsapp": ["calls on phone", "no Status, newsletters or communities"], "signal": ["no old history, polls, stories or calls"]},
+  "areas": ["authorization", "multipleAccounts", "chatsAndFolders", "contactsAndSearch", "composerAndDrafts", "messageActions", "mediaAndDownloads", "groupsAndProfiles", "notifications", "privacyAndSessions", "proxyAndStorage", "telegramCalls", "appearanceAndShortcuts", "localLock"]
+}

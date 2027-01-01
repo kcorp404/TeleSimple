@@ -1,0 +1,41 @@
+name: Linux desktop preview
+on:
+  push:
+    branches: [release/desktop]
+    paths: ['native/wa-bridge/**', 'linux/**', '.github/workflows/linux-desktop.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      CARGO_PROFILE_RELEASE_LTO: 'false'
+      CARGO_PROFILE_RELEASE_OPT_LEVEL: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: native/wa-bridge
+          cache-on-failure: true
+      - name: Build and test the linked device
+        working-directory: native/wa-bridge
+        run: |
+          cargo build --locked --release
+          cargo test --locked --release
+          ldd target/release/telesimple-wa
+      - name: Install GTK and package tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y python3-gi gir1.2-gtk-3.0 python3-qrcode xvfb xauth desktop-file-utils rpm zstd libarchive-tools
+      - name: Build preview packages and test under Xvfb
+        if: hashFiles('linux/package.sh') != ''
+        run: bash linux/package.sh
+      - uses: actions/upload-artifact@v4
+        if: hashFiles('linux/package.sh') != ''
+        with:
+          name: Linux-desktop-x64
+          path: dist/*
+          if-no-files-found: error

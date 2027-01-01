@@ -34,7 +34,7 @@ $bridgeExe = Join-Path $bridgeDir "target\release\telesimple-wa.exe"
 if (Get-Command cargo -ErrorAction SilentlyContinue) {
     Push-Location $bridgeDir
     try {
-        cargo build --release
+        cargo build --release --locked
         if ($LASTEXITCODE -ne 0) { throw "WhatsApp bridge build failed" }
     } finally { Pop-Location }
 } elseif (-not (Test-Path $bridgeExe)) {

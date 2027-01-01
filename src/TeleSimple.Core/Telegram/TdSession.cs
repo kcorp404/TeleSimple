@@ -33,6 +33,7 @@ public partial class TdSession : IAsyncDisposable
     private TdClient? _client;
     private int _parametersSent;
     private readonly TaskCompletionSource _closed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly object _authGate = new();
 
     public int Slot { get; }
     public TdCache Cache { get; } = new();
@@ -193,6 +194,17 @@ public partial class TdSession : IAsyncDisposable
     }
 
     private void HandleAuthorizationState(TdApi.AuthorizationState state)
+    {
+        lock (_authGate)
+        {
+            // TdClient dispatches updates on worker threads. Closed is terminal; an older
+            // authorization callback must not restore a phone/code screen after shutdown.
+            if (_closed.Task.IsCompleted) return;
+            ApplyAuthorizationState(state);
+        }
+    }
+
+    private void ApplyAuthorizationState(TdApi.AuthorizationState state)
     {
         if (state is TdApi.AuthorizationState.AuthorizationStateWaitTdlibParameters)
         {

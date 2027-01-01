@@ -136,6 +136,22 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
     // ---- platform-specific wording (the settings page adapts to the open account)
     public bool IsLinkedDevice => _session.IsLinkedDevice;
     public bool IsTelegram => !_session.IsLinkedDevice;
+    public bool IsWhatsApp => _session.Platform == Core.Accounts.Platform.WhatsApp;
+
+    [RelayCommand]
+    private async Task SyncWhatsAppSettingsAsync()
+    {
+        if (_session is not Core.WhatsApp.WaSession wa || !IsWhatsApp) return;
+        try
+        {
+            await wa.ResyncChatStateAsync(forceSnapshot: true);
+            MainViewModel.Notify("WhatsApp chat settings refreshed.");
+        }
+        catch (Exception ex) when (ex is Core.WhatsApp.WaBridgeException or System.IO.IOException or UnauthorizedAccessException)
+        {
+            MainViewModel.Notify(ex.Message, true);
+        }
+    }
     public string NamePlaceholder => IsLinkedDevice ? "Your name" : "First name";
     public string BioPlaceholder => IsLinkedDevice ? "About" : "Bio";
     public string LogOutTitle => IsLinkedDevice ? "Unlink this PC" : "Log out";
