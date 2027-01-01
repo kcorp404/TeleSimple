@@ -1,7 +1,9 @@
 name: Linux desktop preview
 on:
   push:
-    branches: [release/desktop]
+    branches: [main, release/desktop]
+    paths: ['native/wa-bridge/**', 'linux/**', '.github/workflows/linux-desktop.yml']
+  pull_request:
     paths: ['native/wa-bridge/**', 'linux/**', '.github/workflows/linux-desktop.yml']
   workflow_dispatch:
 permissions:

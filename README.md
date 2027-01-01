@@ -192,4 +192,4 @@ WhatsApp, Meta or Signal. Third-party licences: [LICENSE-NOTICE.txt](LICENSE-NOT
 
 If you use TeleSimple and want to support my work on it, you can [buy me a coffee ☕](https://buymeacoffee.com/KPMUSIC).
 
-[More from K-CORP](https://kcorp404.github.io/) · [KLC](https://github.com/kcorp404/KLC) · [Carmine](https://github.com/kcorp404/CarminePDF)
+[Contribute](CONTRIBUTING.md) · [More from K-CORP](https://kcorp404.github.io/) · [KLC](https://github.com/kcorp404/KLC) · [Carmine](https://github.com/kcorp404/CarminePDF)

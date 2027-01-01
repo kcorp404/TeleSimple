@@ -1,8 +1,9 @@
 # Full Windows build of the desktop app: tests, WhatsApp bridge, self-contained publish.
-# Manual only (Actions → Windows → Run workflow) to save Actions minutes on a private repo.
 name: Windows
 
 on:
+  pull_request:
+    paths: ['src/**', 'tests/**', 'native/**', 'build/**', '.github/workflows/windows.yml']
   workflow_dispatch:
 
 permissions:
