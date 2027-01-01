@@ -1,6 +1,17 @@
 # TeleSimple
 
-**An unofficial desktop messenger for Windows and macOS, built on TDLib, whatsapp-rust and signal-cli.**
+**Telegram, WhatsApp and Signal in one desktop window.** Pick an account and its own chat list opens. Windows and Mac are in beta. The Linux preview handles WhatsApp text only.
+
+[Website](https://kcorp404.github.io/TeleSimple/) · [Downloads and checksums](https://github.com/kcorp404/TeleSimple/releases/tag/desktop-preview-1) · [Which version?](https://kcorp404.github.io/TeleSimple/desktop-versions.html) · [Report an issue](https://github.com/kcorp404/TeleSimple/issues)
+
+[![TeleSimple on Windows with fictional conversations](docs/hero.webp)](https://kcorp404.github.io/TeleSimple/)
+
+| Switch accounts | Search a conversation |
+| --- | --- |
+| [![Choose a messaging service](docs/accounts.webp)](docs/accounts.webp) | [![Search within a chat](docs/search.webp)](docs/search.webp) |
+
+Screenshots use Windows views with fictional data. Before linking, read the [account risks](#privacy). WhatsApp may restrict accounts using unofficial clients.
+
 TeleSimple is not made or endorsed by Telegram, WhatsApp or Signal.
 
 - Native WPF / .NET 10 on Windows; native SwiftUI/AppKit with a Rust backend on macOS. No Electron or Telegram Web.
@@ -16,10 +27,17 @@ TeleSimple is not made or endorsed by Telegram, WhatsApp or Signal.
   [signal-cli](https://github.com/AsamK/signal-cli), with the same WhatsApp-style chat UI. signal-cli and a Java
   runtime are downloaded on first use (about 185 MB) and kept up to date; nothing extra ships in the installer.
 
-> Status: **beta (Windows 0.9.0-beta.10; native macOS 0.10.0-beta.1)**. See [FEATURES.md](FEATURES.md) for exactly what is implemented
-> and verified, and [ROADMAP.md](ROADMAP.md) for known gaps.
+> Status: **beta (Windows 0.9.0-beta.10; native macOS 0.10.0-beta.1)**. The [Windows feature checklist](FEATURES.md) covers an earlier beta. See [ROADMAP.md](ROADMAP.md) for known gaps.
 
-## Install
+## Downloads
+
+| Platform | Build | Before you install |
+| --- | --- | --- |
+| Windows x64 | [Setup](https://github.com/kcorp404/TeleSimple/releases/download/desktop-preview-1/TeleSimple-0.9.0-beta.10-win-x64-setup.exe) | Unsigned. [Telegram setup](https://kcorp404.github.io/TeleSimple/telegram-setup.html) |
+| macOS 15+, Apple silicon | [DMG](https://github.com/kcorp404/TeleSimple/releases/download/desktop-preview-1/TeleSimple-0.10.0-beta.1-macos-arm64.dmg) | Ad hoc signed, unnotarized. [Account checks still needed](docs/MACOS-PARITY.md) |
+| Linux x86-64 | [DEB, RPM, Arch and portable](https://kcorp404.github.io/TeleSimple/#download) | [Experimental WhatsApp text only](linux/README.md), glibc 2.39+ |
+
+## Install on Windows
 
 1. Run `TeleSimple-0.9.0-beta.10-win-x64-setup.exe` (per-user install, no administrator rights, Windows 10 1809+ / Windows 11, x64).
 2. On first launch TeleSimple asks for **your own Telegram API credentials**:
@@ -114,7 +132,9 @@ Read [ARCHITECTURE.md](ARCHITECTURE.md) for the design and trade-offs.
 
 ## Privacy
 
-- Talks only to Telegram (via TDLib). Opening `my.telegram.org` or a map link happens only when you click it.
+These notes describe the Windows app. See the [Mac guide](docs/MACOS.md) and [Linux limitations](linux/README.md) for other platforms.
+
+- Telegram accounts use TDLib. Other services and optional runtime downloads use their own network connections. Opening `my.telegram.org` or a map link happens only when you click it.
 - TDLib database encrypted at rest; key and API credentials protected with DPAPI.
 - Logs (`%LOCALAPPDATA%\TeleSimple\logs`) never contain message text, codes or passwords; phone-number-like digits are redacted.
 - Cloud chats use Telegram's client-server encryption and live on Telegram's servers. **Only Secret Chats are end-to-end encrypted**, and TeleSimple labels them as such.
@@ -123,9 +143,8 @@ Read [ARCHITECTURE.md](ARCHITECTURE.md) for the design and trade-offs.
 - Signal accounts talk only to Signal's servers, through signal-cli running locally over stdin/stdout (no
   network port is opened). signal-cli's keys and attachments live in that account's `signal-data` folder.
 
-### Behaving like the official clients
+### Connecting to each service
 
-TeleSimple tries never to look unusual to either service:
 
 - **Telegram:** only Telegram's own TDLib talks to Telegram, with your own API ID (using an official app's
   API ID would break Telegram's API terms, so TeleSimple doesn't). Calls use the same createCall/acceptCall/
@@ -172,3 +191,5 @@ WhatsApp, Meta or Signal. Third-party licences: [LICENSE-NOTICE.txt](LICENSE-NOT
 ## Support TeleSimple
 
 If you use TeleSimple and want to support my work on it, you can [buy me a coffee ☕](https://buymeacoffee.com/KPMUSIC).
+
+[More from K-CORP](https://kcorp404.github.io/) · [KLC](https://github.com/kcorp404/KLC) · [Carmine](https://github.com/kcorp404/CarminePDF)
